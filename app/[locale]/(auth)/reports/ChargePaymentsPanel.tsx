@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
+import { Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatCurrency } from "@/lib/currency";
 import {
@@ -67,6 +68,9 @@ export function ChargePaymentsPanel({
 
   // Inline-edit state: null = add-mode, string = editing payment id
   const [editingId, setEditingId] = useState<string | null>(null);
+  // The form opens on demand: most payments are "paid in full".
+  const [adding, setAdding] = useState(false);
+  const formOpen = adding || editingId !== null;
 
   // Form fields shared between add and edit modes
   // App-timezone day — this becomes the stored `paid_at`, so the UTC day would
@@ -82,7 +86,8 @@ export function ChargePaymentsPanel({
   useEffect(() => {
     let active = true;
     void (async () => {
-      setState("loading");
+      // A refresh after saving keeps the panel on screen.
+      setState((current) => (current === "ready" ? current : "loading"));
       try {
         const res = await fetch(`/api/charge-documents/${documentId}/payments`);
         const json = await res.json();
@@ -105,6 +110,7 @@ export function ChargePaymentsPanel({
   // Reset the form to add-mode defaults
   const resetForm = useCallback(() => {
     setEditingId(null);
+    setAdding(false);
     setAmount("");
     setPaidAt(today);
     setMethod("");
@@ -259,7 +265,7 @@ export function ChargePaymentsPanel({
     <div className="space-y-4 rounded-[var(--radius-card)] border border-border bg-card p-4">
       {/* Header: panel title + outstanding amount */}
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-medium text-foreground">
+        <h3 className="font-semibold text-foreground">
           {t("payments.title")}
         </h3>
         <div className="text-end">
@@ -272,19 +278,27 @@ export function ChargePaymentsPanel({
         </div>
       </div>
 
-      {/* One-click full-payment shortcut (only in add-mode) */}
-      {data.outstanding > 0 && editingId === null && (
-        <Button
-          onClick={() => void addPayment(data.outstanding)}
-          disabled={busy}
-          aria-busy={busy}
-        >
-          {t("payments.markFullyPaid")}
-        </Button>
+      {!formOpen && data.outstanding > 0 && (
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => void addPayment(data.outstanding)} disabled={busy} aria-busy={busy} className="flex-1">
+            {t("payments.markFullyPaid")}
+          </Button>
+          <Button variant="outline" onClick={() => setAdding(true)} disabled={busy}>
+            {t("payments.add")}
+          </Button>
+        </div>
       )}
 
       {/* Add / edit payment form */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      {formOpen && (
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void (editingId !== null ? saveEdit() : addPayment());
+          }}
+        >
+      <div className="grid grid-cols-2 gap-3">
         <div>
           <Label htmlFor="payment-amount">{t("payments.amount")}</Label>
           <Input
@@ -292,7 +306,7 @@ export function ChargePaymentsPanel({
             inputMode="decimal"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            placeholder={t("payments.amount")}
+            autoFocus
           />
         </div>
         <div>
@@ -313,44 +327,19 @@ export function ChargePaymentsPanel({
         </div>
         <div>
           <Label htmlFor="payment-note">{t("payments.note")}</Label>
-          <Input id="payment-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("payments.note")} />
+          <Input id="payment-note" value={note} onChange={(e) => setNote(e.target.value)} />
         </div>
       </div>
-
-      {/* Primary form action */}
-      <div className="flex gap-2">
-        {editingId !== null ? (
-          <>
-            <Button
-              variant="outline"
-              onClick={() => void saveEdit()}
-              disabled={busy}
-              aria-busy={busy}
-              className="min-h-[44px]"
-            >
-              {t("payments.saveEdit")}
+          <div className="flex gap-2">
+            <Button type="submit" disabled={busy} aria-busy={busy} className="flex-1">
+              {editingId !== null ? t("payments.saveEdit") : t("payments.add")}
             </Button>
-            <Button
-              variant="ghost"
-              onClick={resetForm}
-              disabled={busy}
-              className="min-h-[44px]"
-            >
+            <Button type="button" variant="ghost" onClick={resetForm} disabled={busy}>
               {t("payments.cancelEdit")}
             </Button>
-          </>
-        ) : (
-          <Button
-            variant="outline"
-            onClick={() => void addPayment()}
-            disabled={busy}
-            aria-busy={busy}
-            className="min-h-[44px]"
-          >
-            {t("payments.add")}
-          </Button>
-        )}
-      </div>
+          </div>
+        </form>
+      )}
 
       {/* Payment list */}
       {data.payments.length === 0 ? (
@@ -360,34 +349,24 @@ export function ChargePaymentsPanel({
           {data.payments.map((p) => (
             <li
               key={p.id}
-              className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+              className="flex items-center justify-between gap-2 py-2"
             >
               <div className="min-w-0">
                 <span className="font-mono tabular-nums text-foreground">
                   <bdi>{formatCurrency(p.amount, currency, locale)}</bdi>
                 </span>
-                <span className="ms-2 text-xs text-muted-foreground">
+                <span className="block text-xs text-muted-foreground">
                   {formatDate(toDateOnly(p.paid_at), undefined, locale)}{" "}
                   · {methodLabel(p.method)}
-                  {p.note ? ` · ${p.note}` : ""}
+                  {p.note && <> · <bdi>{p.note}</bdi></>}
                 </span>
               </div>
               <div className="flex shrink-0 gap-1">
-                <Button
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => editPayment(p)}
-                  className="min-h-[44px]"
-                >
-                  {t("actions.edit")}
+                <Button variant="ghost" size="icon" disabled={busy} onClick={() => editPayment(p)} aria-label={t("actions.edit")}>
+                  <Pencil className="h-4 w-4" aria-hidden="true" />
                 </Button>
-                <Button
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => setDeleteTarget(p)}
-                  className="min-h-[44px] text-destructive hover:text-destructive"
-                >
-                  {t("actions.delete")}
+                <Button variant="ghost" size="icon" disabled={busy} onClick={() => setDeleteTarget(p)} aria-label={t("payments.deleteAction")}>
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
                 </Button>
               </div>
             </li>

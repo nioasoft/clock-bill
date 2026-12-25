@@ -5,7 +5,6 @@ import { useTranslations, useLocale } from "next-intl";
 import { Search, Users, FolderKanban, Clock, X, Play, Plus, FileText } from "lucide-react";
 import { useRouter } from "@/src/i18n/navigation";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { HourglassSVG } from "@/components/ui/thematic-elements";
 import { useTimer } from "@/contexts/timer-context";
 import { moveActiveIndex } from "./search-navigation";
 
@@ -63,6 +62,10 @@ export function GlobalSearch() {
   const [activeIndex, setActiveIndex] = useState(0);
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const [shortcut, setShortcut] = useState("⌘K");
+  useEffect(() => {
+    if (!/mac|iphone|ipad/i.test(navigator.platform)) setShortcut("Ctrl K");
+  }, []);
 
   // Handle keyboard shortcut (Cmd+K / Ctrl+K)
   useEffect(() => {
@@ -189,16 +192,20 @@ export function GlobalSearch() {
           <Search className="h-4 w-4" />
           <span>{t("search.trigger")}</span>
           <kbd className="ms-auto hidden sm:inline-block px-2 py-0.5 text-xs font-semibold text-muted-foreground bg-muted border border-border rounded">
-            ⌘K
+            {shortcut}
           </kbd>
         </button>
       </DialogPrimitive.Trigger>
 
       {/* Search Overlay */}
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/20 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
         <DialogPrimitive.Content
-          className="fixed inset-0 z-50 flex items-start justify-center pt-24 sm:pt-32 px-4"
+          className="fixed inset-0 z-50 flex items-start justify-center px-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] sm:px-4 sm:pt-32"
+          // The content fills the screen, so a tap around the box lands on it and not on the overlay.
+          onClick={(event) => {
+            if (event.target === event.currentTarget) handleClose();
+          }}
           // The content mounts after `isOpen` flips, so an effect on it finds no
           // input yet; focus here, once Radix has it on the page.
           onOpenAutoFocus={(e) => {
@@ -213,7 +220,7 @@ export function GlobalSearch() {
           </DialogPrimitive.Description>
           {/* Search Modal */}
           <div
-            className="relative w-full max-w-2xl bg-card rounded-[var(--radius-card)] shadow-2xl overflow-hidden motion-safe:animate-scale-in border border-border/50"
+            className="relative w-full max-w-2xl bg-card rounded-[var(--radius-card)] overflow-hidden motion-safe:animate-scale-in border border-border/50"
           >
             {/* Search Input */}
             <div className="flex items-center gap-3 px-4 py-4 border-b border-border/50">
@@ -266,24 +273,19 @@ export function GlobalSearch() {
                 </div>
               )}
               {query.trim().length < 2 ? (
-                <div className="px-4 py-8 text-center text-muted-foreground">
-                  <HourglassSVG size={48} className="mx-auto mb-3 text-muted-foreground/30" />
-                  <p className="text-lg font-medium">{t("search.startTyping")}</p>
-                  <p className="text-sm mt-1">{t("search.startTypingHint")}</p>
-                </div>
+                <p className="px-4 py-4 text-center text-sm text-muted-foreground">{t("search.startTypingHint")}</p>
               ) : loading ? (
-                <div className="px-4 py-12 text-center text-muted-foreground">
+                <div className="px-4 py-8 text-center text-muted-foreground">
                   <div className="inline-block animate-spin rounded-full h-8 w-8 border-3 border-border border-t-primary" />
                   <p className="mt-3">{t("search.searching")}</p>
                 </div>
               ) : failed ? (
-                <div role="alert" className="px-4 py-12 text-center">
+                <div role="alert" className="px-4 py-8 text-center">
                   <p className="text-lg font-medium text-destructive">{t("search.error")}</p>
                   <p className="mt-1 text-sm text-muted-foreground">{t("search.errorHint")}</p>
                 </div>
               ) : results.length === 0 ? (
-                <div className="px-4 py-12 text-center text-muted-foreground">
-                  <HourglassSVG size={48} className="mx-auto mb-3 text-muted-foreground/30" />
+                <div className="px-4 py-8 text-center text-muted-foreground">
                   <p className="text-lg font-medium">{t("search.noResults")}</p>
                   <p className="text-sm mt-1">{t("search.noResultsHint")}</p>
                 </div>
@@ -291,7 +293,7 @@ export function GlobalSearch() {
                 <div className="py-2">
                   {groups.map((group) => (
                     <div key={group.type} role="group" aria-label={group.label} className="px-4 py-2">
-                      <p aria-hidden="true" className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <p aria-hidden="true" className="mb-2 text-xs font-semibold text-muted-foreground">
                         {group.label}
                       </p>
                       {group.items.map((result) => {
@@ -308,7 +310,7 @@ export function GlobalSearch() {
                               <Icon className={`h-5 w-5 ${RESULT_STYLE[result.type].text}`} aria-hidden="true" />
                             </div>
                             <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm font-medium text-foreground">{result.name}</p>
+                              <p className="truncate text-sm font-medium text-foreground"><bdi>{result.name}</bdi></p>
                               <ResultDetails result={result} intlLocale={intlLocale} />
                             </div>
                           </button>
@@ -321,7 +323,7 @@ export function GlobalSearch() {
             </div>
 
             {/* Footer */}
-            <div className="px-4 py-3 border-t border-border bg-surface/50">
+            <div className="hidden border-t border-border bg-surface/50 px-4 py-3 sm:block">
               <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <div className="flex items-center gap-3">
                   <span className="flex items-center gap-1">

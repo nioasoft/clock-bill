@@ -598,7 +598,7 @@
       "name": "חינם",
       "price": "$0",
       "tagline": "ללקוח אחד",
-      "cta": "התוכנית הנוכחית"
+      "signUp": "התחל בחינם"
     },
     "starter": {
       "name": "Starter",
@@ -1362,7 +1362,8 @@
       "invalidToken": "הקישור אינו תקף או שפג תוקפו. בקש קישור חדש.",
       "userNotFound": "לא נמצא חשבון עם כתובת האימייל הזו.",
       "socialAccountOnly": "החשבון הזה נוצר באמצעות Google — התחבר עם כפתור Google.",
-      "tooManyRequests": "יותר מדי ניסיונות. המתן מעט ונסה שוב."
+      "tooManyRequests": "יותר מדי ניסיונות. המתן מעט ונסה שוב.",
+      "signupsClosed": "ההרשמה סגורה כרגע, ולא נמצא חשבון קיים עם הפרטים האלה."
     },
     "common": {
       "appName": "ClockBill",
@@ -1380,7 +1381,10 @@
       "termsOfService": "תנאי שימוש",
       "loading": "טוען...",
       "redirectingToGoogle": "מעביר ל-Google...",
-      "googleSignInFailed": "ההתחברות עם Google נכשלה. נסה שוב או היעזר באימייל וסיסמה."
+      "googleSignInFailed": "ההתחברות עם Google נכשלה. נסה שוב או היעזר באימייל וסיסמה.",
+      "showPassword": "הצג סיסמה",
+      "hidePassword": "הסתר סיסמה",
+      "signupsClosed": "ההרשמה סגורה כרגע, ולא נמצא חשבון קיים עם הפרטים האלה."
     },
     "verifyNotice": {
       "heading": "אנא אמת את כתובת האימייל שלך",
@@ -1433,6 +1437,10 @@
       },
       "errors": {
         "signUpFailed": "שגיאה בהרשמה"
+      },
+      "closed": {
+        "title": "ההרשמה סגורה כרגע",
+        "body": "אנחנו לא מצרפים משתמשים חדשים בשלב זה. מי שכבר יש לו חשבון יכול להתחבר כרגיל."
       }
     },
     "forgot": {
@@ -1685,7 +1693,6 @@
       "placeholder": "חפש לקוחות, פרויקטים, רשומות זמן...",
       "inputAriaLabel": "חיפוש",
       "clear": "נקה חיפוש",
-      "startTyping": "התחל להקליד לחיפוש",
       "startTypingHint": "חפש לקוחות, פרויקטים ורשומות זמן לפי שם",
       "searching": "מחפש...",
       "noResults": "לא נמצאו תוצאות",
@@ -1751,7 +1758,9 @@
       "sendAnother": "שלח הודעה נוספת",
       "errorFix": "נא לתקן את הפרטים",
       "errorSend": "שליחת ההודעה נכשלה. נסה שוב.",
-      "errorNetwork": "שגיאת תקשורת. אנא נסה שוב."
+      "errorNetwork": "שגיאת תקשורת. אנא נסה שוב.",
+      "errorEmail": "כתובת האימייל אינה תקינה",
+      "errorMessage": "אנא כתוב לפחות כמה מילים"
     }
   },
   "Validation": {
@@ -2441,10 +2450,7 @@
     "sections": {
       "fixedCharges": "חיובים קבועים",
       "byLabel": "פירוט לפי תווית",
-      "byClient": "סיכום לפי לקוח",
       "byProject": "סיכום לפי פרויקט",
-      "byDate": "סיכום לפי תאריך (יומי)",
-      "byWeek": "סיכום לפי שבוע",
       "detailedEntries": "רשומות מפורטות"
     },
     "summary": {
@@ -2456,8 +2462,8 @@
       "notAvailable": "לא זמין",
       "period": "תקופה",
       "periodRange": "{start} עד {end}",
-      "recordCount": "{count} רשומות",
-      "weekRange": "{start} עד {end}"
+      "weekRange": "{start} עד {end}",
+      "ofWhichFixed": "מתוכם חיובים קבועים"
     },
     "filters": {
       "title": "פילטרים",
@@ -2473,7 +2479,12 @@
       "includeFixedHint": "מוסיף לדוח רכיבי חיוב חודשי קבועים ברמת פרויקט.",
       "showWorkTimes": "הצג שעות עבודה (ממתי עד מתי)",
       "showWorkTimesHint": "מוסיף לדוח את שעת ההתחלה והסיום של כל רשומת עבודה.",
-      "clear": "נקה פילטרים"
+      "clear": "נקה פילטרים",
+      "thisMonth": "החודש",
+      "lastMonth": "החודש שעבר",
+      "thisYear": "השנה",
+      "invalidRange": "תאריך הסיום מוקדם מתאריך ההתחלה.",
+      "listsError": "לא הצלחנו לטעון את הלקוחות והפרויקטים. רענן את הדף ונסה שוב."
     },
     "report": {
       "generate": "צור דוח",
@@ -2493,10 +2504,10 @@
       "generatedOn": "נוצר בתאריך {date}",
       "noEntries": "לא נמצאו רשומות לתקופה שנבחרה",
       "logTimeNow": "רשום זמן עכשיו",
-      "noReportYet": "בחר פילטרים ולחץ על \"צור דוח\" להצגת הדוח",
       "staleNotice": "שינית את הפילטרים. הדוח שמוצג, וגם הייצוא שלו, עדיין לפי הפילטרים הקודמים.",
       "regenerate": "צור דוח מעודכן",
-      "retainer": "ריטיינר חודשי"
+      "retainer": "ריטיינר חודשי",
+      "showMore": "הצג עוד {count}"
     },
     "pdf": {
       "button": "יצא ל-PDF",
@@ -2534,14 +2545,10 @@
       "saveDescription": "שמור את הגדרות הפילטרים הנוכחיות כפריסט",
       "nameLabel": "שם הפריסט",
       "namePlaceholder": "דוח חודשי - לקוח הייטק",
-      "filterSettings": "הגדרות הפילטר:",
-      "startDateLabel": "תאריך התחלה:",
-      "endDateLabel": "תאריך סיום:",
-      "clientLabel": "לקוח:",
-      "projectLabel": "פרויקט:",
       "notSelected": "לא נבחר",
       "loadTitle": "טען פריסט",
-      "loadDescription": "בחר פריסט שמור לטעינה"
+      "loadDescription": "בחר פריסט שמור לטעינה",
+      "deleteNamed": "מחק את {name}"
     },
     "billable": {
       "clientLabel": "לקוח",
@@ -2731,7 +2738,8 @@
       "linkError": "לא הצלחנו ליצור קישור. נסה שוב.",
       "linkManualCopy": "הדפדפן חסם את ההעתקה. אפשר להעתיק מכאן:",
       "whatsAppMessage": "היי, הנה ההתחשבנות (מסמך {number}):\n{url}",
-      "pdfDueDate": "לתשלום עד: {date}"
+      "pdfDueDate": "לתשלום עד: {date}",
+      "settingsTitle": "הגדרות המסמך"
     },
     "payments": {
       "title": "תשלומים",
@@ -2781,6 +2789,16 @@
       "autoOff": "תזכורות אוטומטיות ללקוחות כבויות. <link>להפעלה בהגדרות</link>",
       "remindersSaved": "הגדרת התזכורות נשמרה",
       "lastReminder": "תזכורת אחרונה: {date} · נשלחו {count}"
+    },
+    "breakdown": {
+      "title": "פילוח הדוח",
+      "client": "לקוח",
+      "project": "פרויקט",
+      "label": "תווית",
+      "fixed": "חיובים קבועים",
+      "date": "יום",
+      "week": "שבוע",
+      "entries": "{count, plural, one {רשומה אחת} other {# רשומות}}"
     }
   },
   "Portal": {
@@ -2798,7 +2816,6 @@
     "paid": "שולם עד עכשיו",
     "outstanding": "יתרה לתשלום",
     "savePdf": "שמירה כ-PDF",
-    "print": "הדפסה",
     "printHint": "הפעולה תפתח את חלון ההדפסה של הדפדפן. משם אפשר להדפיס או לבחור שמירה כ-PDF.",
     "documentTitle": "פירוט המסמך",
     "historyTitle": "היסטוריית המסמך",

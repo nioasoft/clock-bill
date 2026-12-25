@@ -10,7 +10,9 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
+  DialogFooter,
 } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/lib/form-styles";
 import { SimpleSelect } from "@/components/ui/simple-select";
 import { showSuccessToast, showErrorToast } from "@/lib/toast";
@@ -361,23 +363,12 @@ export function TaskFormDialog(props: TaskFormDialogProps) {
             </div>
           </div>
 
-          <div className="mt-2 flex justify-end gap-3 border-t border-border pt-4">
-            <button
-              type="button"
-              onClick={props.onClose}
-              disabled={submitting}
-              className="min-h-[44px] rounded-[var(--radius)] border border-border px-5 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
-            >
-              {t("cancel")}
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="min-h-[44px] rounded-[var(--radius)] bg-primary px-6 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
-            >
+          <DialogFooter className="border-t border-border pt-4">
+            <Button type="button" variant="ghost" onClick={props.onClose} disabled={submitting}>{t("cancel")}</Button>
+            <Button type="submit" disabled={submitting} aria-busy={submitting}>
               {submitting ? t("saving") : isEdit ? t("updateTask") : t("saveTask")}
-            </button>
-          </div>
+            </Button>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

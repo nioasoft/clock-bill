@@ -7,6 +7,7 @@ import { AppLayout } from "@/components/app-layout";
 import { PageContainer } from "@/components/page-container";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { formatDate } from "@/lib/format";
 import { FieldMessage } from "@/components/ui/field-message";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useProjects } from "@/hooks/use-clients";
@@ -142,11 +143,14 @@ export default function CsvEntryImportPage() {
     }
   }
 
+  const shownDate = (row: (typeof rows)[number]) =>
+    row.normalized ? formatDate(row.normalized.date, undefined, locale) : row.date || "—";
+
   if (importedCount !== null) {
     return (
       <AppLayout>
         <PageContainer maxWidth="max-w-3xl">
-          <div className="rounded-[var(--radius-card)] border border-success/35 bg-card p-6 text-center shadow-sm sm:p-10">
+          <div className="rounded-[var(--radius-card)] border border-success/35 bg-card p-6 text-center sm:p-10">
             <CheckCircle2 aria-hidden="true" className="mx-auto h-12 w-12 text-success" />
             <h1 className="mt-4 font-display text-2xl font-bold text-foreground">{t("success.title")}</h1>
             <p className="mt-2 text-base leading-relaxed text-muted-foreground">
@@ -171,7 +175,7 @@ export default function CsvEntryImportPage() {
 
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
           <div className="min-w-0 space-y-6">
-            <section aria-labelledby="upload-heading" className="rounded-[var(--radius-card)] border border-border bg-card p-5 shadow-sm sm:p-6">
+            <section aria-labelledby="upload-heading" className="rounded-[var(--radius-card)] border border-border bg-card p-5 sm:p-6">
               <div className="flex items-start gap-3">
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius)] bg-primary/10 text-primary">
                   <Upload aria-hidden="true" className="h-5 w-5" />
@@ -223,7 +227,7 @@ export default function CsvEntryImportPage() {
             </section>
 
             {rows.length > 0 && (
-              <section aria-labelledby="review-heading" className="rounded-[var(--radius-card)] border border-border bg-card shadow-sm">
+              <section aria-labelledby="review-heading" className="rounded-[var(--radius-card)] border border-border bg-card">
                 <div className="flex flex-col gap-3 border-b border-border p-5 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <h2 id="review-heading" className="font-display text-lg font-bold text-foreground">{t("review.title")}</h2>
@@ -236,7 +240,37 @@ export default function CsvEntryImportPage() {
                   </Button>
                 </div>
 
-                <div className="overflow-x-auto">
+                <ul className="divide-y divide-border md:hidden">
+                  {rows.map((row) => (
+                    <li key={row.rowNumber} className={row.normalized ? "" : "bg-destructive/5"}>
+                      <label className="flex items-start gap-3 px-4 py-3">
+                        <input
+                          type="checkbox"
+                          aria-label={t("review.selectRow", { row: row.rowNumber })}
+                          className="mt-0.5 h-5 w-5 shrink-0 accent-primary"
+                          checked={selectedRows.has(row.rowNumber)}
+                          disabled={!row.normalized}
+                          onChange={() => toggleRow(row.rowNumber)}
+                        />
+                        <span className="min-w-0 flex-1 text-sm">
+                          <span className="block font-medium text-foreground"><bdi>{row.description || "—"}</bdi></span>
+                          <span className="block text-xs text-muted-foreground">
+                            {[row.client, row.project].filter(Boolean).map((part, index) => (
+                              <span key={index}>{index > 0 && " · "}<bdi>{part}</bdi></span>
+                            ))}
+                          </span>
+                          <span className="block text-xs tabular-nums text-muted-foreground">
+                            <bdi>{shownDate(row)}</bdi> · {t("headers.duration")}: <bdi>{row.duration || "—"}</bdi>
+                          </span>
+                          {row.errors.map((error: CsvImportErrorCode) => (
+                            <span key={error} className="mt-1 block text-xs text-destructive">{t(`errors.${error}`)}</span>
+                          ))}
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+                <div className="hidden overflow-x-auto md:block">
                   <table className="w-full min-w-[760px] border-collapse text-sm">
                     <thead className="bg-muted/45 text-start text-muted-foreground">
                       <tr>
@@ -266,7 +300,7 @@ export default function CsvEntryImportPage() {
                                 />
                               </label>
                             </td>
-                            <td className="whitespace-nowrap px-3 py-3"><bdi>{row.normalized?.date || row.date || "—"}</bdi></td>
+                            <td className="whitespace-nowrap px-3 py-3"><bdi>{shownDate(row)}</bdi></td>
                             <td className="px-3 py-3">{row.client || "—"}</td>
                             <td className="px-3 py-3">{row.project || "—"}</td>
                             <td className="max-w-xs px-3 py-3"><span className="line-clamp-2" dir="auto">{row.description || "—"}</span></td>

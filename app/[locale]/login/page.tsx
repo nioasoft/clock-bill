@@ -10,12 +10,11 @@ import { useValidationMessage } from "@/lib/validation-messages";
 import { authClient } from "@/lib/auth/client";
 import { useAuthErrorMessage } from "@/lib/auth/error-messages";
 import { trackEvent } from "@/lib/analytics";
-import { BrandMark } from "@/components/brand-mark";
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
-import { LocaleSwitcher } from "@/components/locale-switcher";
-import { PublicAccessibilityLink } from "@/components/public-accessibility-link";
+import { AuthDivider, AuthShell } from "@/components/auth/auth-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { FieldMessage } from "@/components/ui/field-message";
 
@@ -63,6 +62,7 @@ export default function LoginPage() {
     const emailValidation = validateEmail(email);
     if (!emailValidation.isValid) {
       setEmailError(resolveValidation(emailValidation.code));
+      document.getElementById("email")?.focus();
       return;
     }
 
@@ -70,6 +70,7 @@ export default function LoginPage() {
     const passwordValidation = validateRequired(password, "password");
     if (!passwordValidation.isValid) {
       setPasswordError(resolveValidation(passwordValidation.code));
+      document.getElementById("password")?.focus();
       return;
     }
 
@@ -104,8 +105,9 @@ export default function LoginPage() {
     setResending(true);
     setResendNote("");
     try {
-      await authClient.sendVerificationEmail({ email, callbackURL: "/dashboard" });
-      setResendNote(t("login.resendSuccess"));
+      // The client returns failures instead of throwing them.
+      const { error: resendError } = await authClient.sendVerificationEmail({ email, callbackURL: "/dashboard" });
+      setResendNote(t(resendError ? "common.resendFailed" : "login.resendSuccess"));
     } catch {
       setResendNote(t("common.resendFailed"));
     } finally {
@@ -114,35 +116,11 @@ export default function LoginPage() {
   };
 
   return (
-    <main id="main-content" tabIndex={-1} className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
-      <LocaleSwitcher isCollapsed className="fixed top-4 end-4 z-50" />
-      <div className="w-full max-w-md space-y-8">
-        {/* Logo + heading — centered, always visible */}
-        <div className="text-center">
-          <div className="inline-flex items-center gap-3 mb-6">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary">
-              <BrandMark className="h-6 w-6 text-primary-foreground" />
-            </div>
-            <span className="text-2xl font-display font-bold text-foreground">{t("common.appName")}</span>
-          </div>
-          <div className="w-12 h-1 bg-accent rounded-full mb-5 mx-auto" />
-          <h1 className="text-2xl font-display font-bold tracking-tight text-foreground">{t("login.title")}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">{t("login.subtitle")}</p>
-        </div>
-
-        {/* Form card */}
-        <div className="rounded-[var(--radius-card)] border border-border bg-card p-6 sm:p-8">
+    <AuthShell title={t("login.title")} subtitle={t("login.subtitle")}>
           <form method="post" onSubmit={handleSubmit} className="space-y-6">
             <GoogleSignInButton label={t("login.googleSignIn")} />
 
-            <div className="relative">
-              <div className="absolute inset-0 flex items-center" aria-hidden="true">
-                <div className="w-full border-t border-border" />
-              </div>
-              <div className="relative flex justify-center text-xs">
-                <span className="bg-card px-3 text-muted-foreground">{t("login.orWithEmail")}</span>
-              </div>
-            </div>
+            <AuthDivider>{t("login.orWithEmail")}</AuthDivider>
 
             <div className="space-y-4">
               <div>
@@ -155,6 +133,8 @@ export default function LoginPage() {
                   type="email"
                   autoComplete="email"
                   inputMode="email"
+                  dir="ltr"
+                  className="rtl:text-right"
                   required
                   hasError={Boolean(emailError)}
                   aria-describedby={emailError ? "login-email-error" : undefined}
@@ -172,10 +152,9 @@ export default function LoginPage() {
                 <Label htmlFor="password">
                   {t("common.passwordLabel")}
                 </Label>
-                <Input
+                <PasswordInput
                   id="password"
                   name="password"
-                  type="password"
                   autoComplete="current-password"
                   required
                   hasError={Boolean(passwordError)}
@@ -241,17 +220,8 @@ export default function LoginPage() {
                   {t("login.registerHere")}
                 </Link>
               </p>
-              <p className="pt-2 text-xs text-muted-foreground">
-                <Link href="/privacy" className="hover:text-foreground">{t("common.privacyPolicy")}</Link>
-                <span className="mx-2">·</span>
-                <Link href="/terms" className="hover:text-foreground">{t("common.termsOfService")}</Link>
-                <span className="mx-2">·</span>
-                <PublicAccessibilityLink className="hover:text-foreground" />
-              </p>
             </div>
           </form>
-        </div>
-      </div>
-    </main>
+    </AuthShell>
   );
 }

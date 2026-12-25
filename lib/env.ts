@@ -97,6 +97,11 @@ const ENV_SCHEMA: EnvVarSchema[] = [
     description: "Google OAuth client secret (optional)",
   },
   {
+    name: "SIGNUPS_OPEN",
+    required: false,
+    description: '"true" lets new accounts be created; anything else keeps registration closed',
+  },
+  {
     name: "RESEND_API_KEY",
     required: false,
     description: "Resend email service API key (optional)",

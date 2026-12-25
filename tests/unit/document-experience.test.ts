@@ -12,6 +12,7 @@ function assert(condition: unknown, message: string): asserts condition {
 function run(): void {
   const documents = source("app", "[locale]", "(auth)", "reports", "DocumentsTab.tsx");
   const documentView = source("app", "[locale]", "(auth)", "reports", "ChargeDocumentView.tsx");
+  const lifecycle = source("app", "[locale]", "(auth)", "reports", "DocumentLifecycle.tsx");
   const payments = source("app", "[locale]", "(auth)", "reports", "ChargePaymentsPanel.tsx");
   const statusMeta = source("app", "[locale]", "(auth)", "reports", "statusMeta.ts");
   const publicPage = source("app", "[locale]", "doc", "[token]", "page.tsx");
@@ -24,8 +25,9 @@ function run(): void {
     "Document status must use text, surface, and dot treatments instead of a directional stripe"
   );
   assert(
-    documentView.includes('lifecycleStatuses: ChargeDocStatus[] = ["pending", "partial", "paid"]') &&
-      documentView.includes('aria-current={current ? "step" : undefined}'),
+    documentView.includes("<DocumentLifecycle") &&
+      lifecycle.includes('lifecycleStatuses: ChargeDocStatus[] = ["pending", "partial", "paid"]') &&
+      lifecycle.includes('aria-current={current ? "step" : undefined}'),
     "The document view must expose the payment lifecycle as an accessible step sequence"
   );
   assert(

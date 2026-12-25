@@ -20,6 +20,7 @@ const MAX_MESSAGE = 5000;
  */
 export function ContactForm() {
   const t = useTranslations("Contact.form");
+  const tErrors = useTranslations("errors");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
@@ -35,7 +36,10 @@ export function ContactForm() {
     // Validate client-side for fast feedback; the server re-validates.
     const result = contactSchema.safeParse({ name, email, message, website });
     if (!result.success) {
-      setError(result.error.issues[0]?.message || t("errorFix"));
+      // The schema's own messages are Hebrew only.
+      const field = result.error.issues[0]?.path[0];
+      setError(t(field === "email" ? "errorEmail" : field === "message" ? "errorMessage" : "errorFix"));
+      document.getElementById(`contact-${String(field ?? "email")}`)?.focus();
       return;
     }
 
@@ -53,7 +57,7 @@ export function ContactForm() {
         setEmail("");
         setMessage("");
       } else {
-        setError(data.message || t("errorSend"));
+        setError(data.error_code === "RATE_LIMIT" ? tErrors("RATE_LIMIT") : t("errorSend"));
       }
     } catch {
       setError(t("errorNetwork"));
@@ -95,6 +99,7 @@ export function ContactForm() {
 
   return (
     <form
+      noValidate
       onSubmit={handleSubmit}
       className="space-y-5 rounded-[var(--radius-card)] border border-border bg-card p-6"
     >
@@ -126,7 +131,7 @@ export function ContactForm() {
           }}
           required
           dir="ltr"
-          className="text-start"
+          className="rtl:text-right"
           disabled={submitting}
           autoComplete="email"
           placeholder="you@example.com"
@@ -152,7 +157,7 @@ export function ContactForm() {
           aria-describedby="contact-count"
         />
         <div id="contact-count" className="mt-1 text-end text-xs text-muted-foreground tabular-nums">
-          {message.length}/{MAX_MESSAGE}
+          {message.length >= MAX_MESSAGE * 0.8 && `${message.length}/${MAX_MESSAGE}`}
         </div>
       </div>
 

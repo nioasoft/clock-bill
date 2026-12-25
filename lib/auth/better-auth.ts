@@ -39,6 +39,7 @@ import {
 } from "@/lib/email";
 import { resolveEmailLocale } from "@/lib/auth/email-locale";
 import { linkPolarCustomer } from "@/lib/auth/polar-customer";
+import { signupsOpen } from "@/lib/signups";
 
 const logger = createLogger("auth");
 
@@ -283,6 +284,7 @@ export const auth = betterAuth({
   }),
   emailAndPassword: {
     enabled: true,
+    disableSignUp: !signupsOpen(),
     // Block login until the email is confirmed (verification email sent on
     // signup below). Google sign-ins arrive pre-verified, so this only gates
     // email/password accounts. Disabled when email isn't configured.
@@ -348,6 +350,8 @@ export const auth = betterAuth({
         google: {
           clientId: googleClientId as string,
           clientSecret: googleClientSecret as string,
+          // Existing accounts still sign in; unknown Google users are turned away.
+          disableSignUp: !signupsOpen(),
         },
       }
     : {},
@@ -419,6 +423,12 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
+        before: async () => {
+          // Last gate, for any path that isn't the two switches above.
+          if (!signupsOpen()) {
+            throw new APIError("FORBIDDEN", { code: "SIGNUPS_CLOSED", message: "ההרשמה סגורה כרגע" });
+          }
+        },
         after: async (createdUser, context) => {
           // Seed a profile row + start the 14-day Unlimited trial. Best-effort:
           // never fail signup because of this.

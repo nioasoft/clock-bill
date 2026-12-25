@@ -115,7 +115,7 @@ function DefaultErrorFallback({
   const copy = getErrorFallbackCopy();
   return (
     <div className="min-h-[400px] flex items-center justify-center p-4">
-      <div className="max-w-md w-full bg-card rounded-lg shadow-lg p-6 border border-destructive/20">
+      <div className="max-w-md w-full bg-card rounded-lg p-6 border border-destructive/20">
         <div className="flex justify-center mb-4">
           <div className="w-16 h-16 bg-destructive/10 rounded-full flex items-center justify-center">
             <AlertCircle className="w-8 h-8 text-destructive" />

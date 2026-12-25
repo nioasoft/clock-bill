@@ -1,6 +1,6 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { Link } from "@/src/i18n/navigation";
-import { ArrowRight } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { brandName } from "@/lib/brand";
 
 interface LegalPageProps {
@@ -27,7 +27,7 @@ export async function LegalPage({ title, updated, children }: LegalPageProps) {
           href="/"
           className="inline-flex min-h-11 touch-manipulation items-center gap-2 rounded-[var(--radius)] px-2 text-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
         >
-          <ArrowRight className="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" />
+          <ArrowLeft className="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" />
           {t("backTo", { brand: brandName(locale) })}
         </Link>
 

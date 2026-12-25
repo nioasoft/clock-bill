@@ -5,6 +5,7 @@ import { getUser } from "@/lib/auth";
 import { isCalendarDate } from "@/lib/schemas/dates";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { loadRecurringFees, recurringCharges } from "@/lib/recurring-fees";
+import { addDays, appToday } from "@/lib/dates";
 import { addMoney } from "@/lib/money";
 import { EFFECTIVE_RATE_SQL, PROFILE_JOIN_SQL, RETAINER_MINUTES_SQL, isChargeable, priceEntry } from "@/lib/entry-pricing";
 import { resolveRounding } from "@/lib/rounding";
@@ -328,12 +329,13 @@ export async function GET(request: NextRequest) {
       const entryDate = new Date(entry.date);
       const weekStart = new Date(entryDate);
       weekStart.setDate(entryDate.getDate() - entryDate.getDay());
-      const weekKey = weekStart.toISOString().split("T")[0];
+      // The calendar day, on UTC and on Israeli servers alike.
+      const weekKey = appToday(weekStart);
 
       if (!acc[weekKey]) {
         acc[weekKey] = {
           weekStart: weekKey,
-          weekEnd: new Date(weekStart.getTime() + 6 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
+          weekEnd: addDays(weekKey, 6),
           totalMinutes: 0,
           totalHours: 0,
           totalAmounts: {} as Record<string, number>,

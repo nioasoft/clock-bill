@@ -1,17 +1,15 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, Suspense } from "react";
 import { useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { Link } from "@/src/i18n/navigation";
 import { CheckCircle2 } from "lucide-react";
 import { authClient } from "@/lib/auth/client";
 import { useAuthErrorMessage } from "@/lib/auth/error-messages";
-import { BrandMark } from "@/components/brand-mark";
-import { LocaleSwitcher } from "@/components/locale-switcher";
-import { PublicAccessibilityLink } from "@/components/public-accessibility-link";
+import { AuthShell } from "@/components/auth/auth-shell";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { FieldMessage } from "@/components/ui/field-message";
 import { PasswordStrengthIndicator } from "@/components/password-strength-indicator";
@@ -27,12 +25,6 @@ function ResetPasswordForm() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (!token) {
-      setError(t("reset.errors.invalidToken"));
-    }
-  }, [token, t]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,6 +82,21 @@ function ResetPasswordForm() {
     );
   }
 
+  // A dead link: say so and offer a new one instead of a form that can't be sent.
+  if (!token) {
+    return (
+      <div className="space-y-5 text-center">
+        <FieldMessage variant="error" className="mt-0">{t("reset.errors.invalidToken")}</FieldMessage>
+        <Button asChild className="w-full">
+          <Link href="/forgot-password">{t("forgot.submit")}</Link>
+        </Button>
+        <Link href="/login" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:text-primary/80">
+          {t("common.backToLogin")}
+        </Link>
+      </div>
+    );
+  }
+
   return (
     <form method="post" onSubmit={handleSubmit} className="space-y-6">
       <div className="space-y-4">
@@ -97,17 +104,15 @@ function ResetPasswordForm() {
           <Label htmlFor="password">
             {t("reset.newPasswordLabel")}
           </Label>
-          <Input
+          <PasswordInput
             id="password"
             name="password"
-            type="password"
             autoComplete="new-password"
             required
             aria-describedby={password ? "reset-password-strength" : undefined}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder={t("common.minCharsPlaceholder")}
-            disabled={!token}
           />
           <PasswordStrengthIndicator id="reset-password-strength" password={password} />
         </div>
@@ -116,16 +121,14 @@ function ResetPasswordForm() {
           <Label htmlFor="confirmPassword">
             {t("common.confirmPasswordLabel")}
           </Label>
-          <Input
+          <PasswordInput
             id="confirmPassword"
             name="confirmPassword"
-            type="password"
             autoComplete="new-password"
             required
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             placeholder={t("reset.confirmPasswordPlaceholder")}
-            disabled={!token}
           />
         </div>
       </div>
@@ -134,7 +137,7 @@ function ResetPasswordForm() {
 
       <Button
         type="submit"
-        disabled={loading || !token}
+        disabled={loading}
         aria-busy={loading}
         className="w-full"
       >
@@ -158,33 +161,10 @@ function ResetPasswordForm() {
 export default function ResetPasswordPage() {
   const t = useTranslations("Auth");
   return (
-    <main id="main-content" tabIndex={-1} className="flex min-h-screen items-center justify-center bg-surface px-4">
-      <LocaleSwitcher isCollapsed className="fixed top-4 end-4 z-50" />
-      <div className="w-full max-w-md">
-        <div className="bg-card rounded-[var(--radius-card)] border border-border p-8">
-          <div className="text-center mb-8">
-            <div className="inline-flex items-center gap-3 mb-6">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary">
-                <BrandMark className="h-6 w-6 text-primary-foreground" />
-              </div>
-              <span className="text-2xl font-display font-bold text-foreground">{t("common.appName")}</span>
-            </div>
-            <h1 className="text-3xl font-display font-bold tracking-tight text-foreground">
-              {t("reset.title")}
-            </h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t("reset.subtitle")}
-            </p>
-          </div>
-
+    <AuthShell title={t("reset.title")} subtitle={t("reset.subtitle")}>
           <Suspense fallback={<div className="text-center">{t("common.loading")}</div>}>
             <ResetPasswordForm />
           </Suspense>
-          <p className="mt-6 text-center text-xs text-muted-foreground">
-            <PublicAccessibilityLink className="hover:text-foreground" />
-          </p>
-        </div>
-      </div>
-    </main>
+    </AuthShell>
   );
 }

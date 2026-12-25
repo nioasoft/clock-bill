@@ -598,7 +598,7 @@
       "name": "Free",
       "price": "$0",
       "tagline": "For one client",
-      "cta": "Current plan"
+      "signUp": "Start free"
     },
     "starter": {
       "name": "Starter",
@@ -1362,7 +1362,8 @@
       "invalidToken": "This link is invalid or has expired. Request a new one.",
       "userNotFound": "No account found with this email address.",
       "socialAccountOnly": "This account was created with Google — sign in with the Google button.",
-      "tooManyRequests": "Too many attempts. Please wait a moment and try again."
+      "tooManyRequests": "Too many attempts. Please wait a moment and try again.",
+      "signupsClosed": "Sign-up is closed for now, and no existing account matches these details."
     },
     "common": {
       "appName": "ClockBill",
@@ -1380,7 +1381,10 @@
       "termsOfService": "Terms of Service",
       "loading": "Loading...",
       "redirectingToGoogle": "Redirecting to Google...",
-      "googleSignInFailed": "Google sign-in failed. Please try again or use email and password."
+      "googleSignInFailed": "Google sign-in failed. Please try again or use email and password.",
+      "showPassword": "Show password",
+      "hidePassword": "Hide password",
+      "signupsClosed": "Sign-up is closed for now, and no existing account matches these details."
     },
     "verifyNotice": {
       "heading": "Please verify your email address",
@@ -1433,6 +1437,10 @@
       },
       "errors": {
         "signUpFailed": "Sign-up error"
+      },
+      "closed": {
+        "title": "Sign-up is closed for now",
+        "body": "We are not taking new users at this stage. If you already have an account, you can sign in as usual."
       }
     },
     "forgot": {
@@ -1685,7 +1693,6 @@
       "placeholder": "Search clients, projects, time entries...",
       "inputAriaLabel": "Search",
       "clear": "Clear search",
-      "startTyping": "Start typing to search",
       "startTypingHint": "Search clients, projects and time entries by name",
       "searching": "Searching...",
       "noResults": "No results found",
@@ -1751,7 +1758,9 @@
       "sendAnother": "Send another message",
       "errorFix": "Please correct the details",
       "errorSend": "Failed to send the message. Please try again.",
-      "errorNetwork": "Network error. Please try again."
+      "errorNetwork": "Network error. Please try again.",
+      "errorEmail": "Please enter a valid email address",
+      "errorMessage": "Please write at least a few words"
     }
   },
   "Validation": {
@@ -2441,10 +2450,7 @@
     "sections": {
       "fixedCharges": "Fixed charges",
       "byLabel": "Breakdown by label",
-      "byClient": "Summary by client",
       "byProject": "Summary by project",
-      "byDate": "Summary by date (daily)",
-      "byWeek": "Summary by week",
       "detailedEntries": "Detailed entries"
     },
     "summary": {
@@ -2456,8 +2462,8 @@
       "notAvailable": "Not available",
       "period": "Period",
       "periodRange": "{start} to {end}",
-      "recordCount": "{count} entries",
-      "weekRange": "{start} to {end}"
+      "weekRange": "{start} to {end}",
+      "ofWhichFixed": "Of which fixed charges"
     },
     "filters": {
       "title": "Filters",
@@ -2473,7 +2479,12 @@
       "includeFixedHint": "Adds recurring monthly charge items at the project level to the report.",
       "showWorkTimes": "Show work hours (from/to)",
       "showWorkTimesHint": "Adds the start and end time of each work entry to the report.",
-      "clear": "Clear filters"
+      "clear": "Clear filters",
+      "thisMonth": "This month",
+      "lastMonth": "Last month",
+      "thisYear": "This year",
+      "invalidRange": "The end date is before the start date.",
+      "listsError": "We couldn't load your clients and projects. Refresh the page and try again."
     },
     "report": {
       "generate": "Generate report",
@@ -2493,10 +2504,10 @@
       "generatedOn": "Generated on {date}",
       "noEntries": "No entries found for the selected period",
       "logTimeNow": "Log time now",
-      "noReportYet": "Select filters and click \"Generate report\" to view the report",
       "staleNotice": "You changed the filters. The report shown, and its exports, still use the previous ones.",
       "regenerate": "Update the report",
-      "retainer": "Monthly retainer"
+      "retainer": "Monthly retainer",
+      "showMore": "Show {count} more"
     },
     "pdf": {
       "button": "Export to PDF",
@@ -2534,14 +2545,10 @@
       "saveDescription": "Save the current filter settings as a preset",
       "nameLabel": "Preset name",
       "namePlaceholder": "Monthly report - Tech client",
-      "filterSettings": "Filter settings:",
-      "startDateLabel": "Start date:",
-      "endDateLabel": "End date:",
-      "clientLabel": "Client:",
-      "projectLabel": "Project:",
       "notSelected": "Not selected",
       "loadTitle": "Load preset",
-      "loadDescription": "Choose a saved preset to load"
+      "loadDescription": "Choose a saved preset to load",
+      "deleteNamed": "Delete {name}"
     },
     "billable": {
       "clientLabel": "Client",
@@ -2731,7 +2738,8 @@
       "linkError": "The link could not be created. Please try again.",
       "linkManualCopy": "Your browser blocked copying. Copy it from here:",
       "whatsAppMessage": "Hi, here is the statement (document {number}):\n{url}",
-      "pdfDueDate": "Payment due: {date}"
+      "pdfDueDate": "Payment due: {date}",
+      "settingsTitle": "Document settings"
     },
     "payments": {
       "title": "Payments",
@@ -2781,6 +2789,16 @@
       "autoOff": "Automatic client reminders are off. <link>Turn them on in settings</link>",
       "remindersSaved": "Reminder setting saved",
       "lastReminder": "Last reminder: {date} · {count} sent"
+    },
+    "breakdown": {
+      "title": "Report breakdown",
+      "client": "Client",
+      "project": "Project",
+      "label": "Label",
+      "fixed": "Fixed charges",
+      "date": "Day",
+      "week": "Week",
+      "entries": "{count, plural, one {1 entry} other {# entries}}"
     }
   },
   "Portal": {
@@ -2798,7 +2816,6 @@
     "paid": "Paid so far",
     "outstanding": "Outstanding",
     "savePdf": "Save as PDF",
-    "print": "Print",
     "printHint": "This opens your browser's print dialog. From there, you can print or choose Save as PDF.",
     "documentTitle": "Document details",
     "historyTitle": "Document history",

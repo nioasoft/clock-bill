@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { authClient } from "@/lib/auth/client";
 import { Button } from "@/components/ui/button";
 import { FieldMessage } from "@/components/ui/field-message";
+import { GOOGLE_SIGNUP_CLOSED_ERROR } from "@/lib/signups";
 
 interface GoogleSignInButtonProps {
   /** Button label (e.g. "התחבר עם Google" / "הירשם עם Google"). */
@@ -42,6 +43,17 @@ export function GoogleSignInButton({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  // Google sent the person back without signing them in: say why, then clean the address.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const reason = url.searchParams.get("error");
+    if (!reason) return;
+    setError(t(reason === GOOGLE_SIGNUP_CLOSED_ERROR ? "signupsClosed" : "googleSignInFailed"));
+    url.searchParams.delete("error");
+    url.searchParams.delete("error_description");
+    window.history.replaceState(window.history.state, "", url);
+  }, [t]);
+
   const handleClick = async () => {
     setError("");
     // Consent gate: keep the button alive but block until terms are accepted,
@@ -54,7 +66,14 @@ export function GoogleSignInButton({
     onBeforeSignIn?.();
     setLoading(true);
     try {
-      await authClient.signIn.social({ provider: "google", callbackURL });
+      // The client returns failures instead of throwing them.
+      const { error: signInError } = await authClient.signIn.social({
+        provider: "google",
+        callbackURL,
+        // Come back to this page with ?error=… rather than to a bare error page.
+        errorCallbackURL: window.location.pathname,
+      });
+      if (signInError) throw new Error(signInError.message ?? "Google sign-in failed");
       // On success the browser redirects to Google; nothing runs after this.
     } catch (error) {
       console.error("Google sign-in failed", error);
@@ -94,7 +113,7 @@ export function GoogleSignInButton({
         {loading ? t("redirectingToGoogle") : label}
       </Button>
       {error && (
-        <FieldMessage variant="error">
+        <FieldMessage variant="error" role="alert">
           {error}
         </FieldMessage>
       )}

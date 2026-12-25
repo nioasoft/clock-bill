@@ -15,6 +15,12 @@ import { createLogger } from "@/lib/logger";
 
 const logger = createLogger("rate-limit");
 
+/**
+ * An unreachable limiter must not hold up the request it guards: the client's
+ * own defaults keep retrying for about 4.5 seconds before we fail open.
+ */
+const LIMITER_TIMEOUT_MS = 1000;
+
 let redis: Redis | null = null;
 let redisResolved = false;
 
@@ -23,7 +29,7 @@ function getRedis(): Redis | null {
   redisResolved = true;
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  redis = url && token ? new Redis({ url, token }) : null;
+  redis = url && token ? new Redis({ url, token, retry: { retries: 1, backoff: () => 100 } }) : null;
   return redis;
 }
 
@@ -40,6 +46,7 @@ function getLimiter(name: string, limit: number, windowSec: number): Ratelimit |
       limiter: Ratelimit.slidingWindow(limit, `${windowSec} s`),
       prefix: `rl:${name}`,
       analytics: false,
+      timeout: LIMITER_TIMEOUT_MS,
     });
     limiters.set(key, limiter);
   }

@@ -287,3 +287,19 @@ export function printPdfContent(
     }, 1000);
   }, 100);
 }
+
+const KNOWN_TEMPLATES: readonly PdfTemplate[] = [
+  "modern",
+  "classic",
+  "bold",
+  "elegant",
+  "nature",
+  "ocean",
+];
+
+/** A stored template name, or the default when it is missing or unknown. */
+export function asPdfTemplate(value: string | null | undefined): PdfTemplate {
+  return value && (KNOWN_TEMPLATES as readonly string[]).includes(value)
+    ? (value as PdfTemplate)
+    : "modern";
+}

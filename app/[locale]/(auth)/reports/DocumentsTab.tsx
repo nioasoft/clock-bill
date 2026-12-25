@@ -11,6 +11,7 @@ import { SimpleSelect } from "@/components/ui/simple-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useClients } from "@/hooks/use-clients";
 import { appToday } from "@/lib/dates";
+import { addMoney } from "@/lib/money";
 import { daysOverdue } from "@/lib/payment-terms";
 import { buildDocumentsCsv, type CsvDocument } from "./documentsCsv";
 import ChargeDocumentView from "./ChargeDocumentView";
@@ -71,10 +72,11 @@ interface DocumentsTabProps {
   /** Only this client's documents ("" = every client). Lives in the URL. */
   clientId?: string;
   onClientChange?: (clientId: string) => void;
-  /** Document id to auto-open on mount (freshly issued); prompts a PDF export. */
-  initialOpenId?: string | null;
-  /** Called once after the initialOpenId has been consumed (opened). */
-  onConsumedInitialOpen?: () => void;
+  /** The open document, or null for the list. Lives in the URL. */
+  openId?: string | null;
+  onOpenChange?: (documentId: string | null) => void;
+  /** A document that was issued just now: offer its PDF once. */
+  freshId?: string | null;
 }
 
 /**
@@ -84,16 +86,14 @@ interface DocumentsTabProps {
 export default function DocumentsTab({
   clientId = "",
   onClientChange,
-  initialOpenId,
-  onConsumedInitialOpen,
+  openId = null,
+  onOpenChange,
+  freshId = null,
 }: DocumentsTabProps = {}) {
   const t = useTranslations("Reports");
   const locale = useLocale();
   const [state, setState] = useState<LoadState>("loading");
   const [docs, setDocs] = useState<DocumentRow[]>([]);
-  const [openId, setOpenId] = useState<string | null>(null);
-  // True only for a doc opened via initialOpenId (freshly issued) — drives the PDF prompt.
-  const [autoPrompt, setAutoPrompt] = useState(false);
   const [filter, setFilter] = useState<ListFilter>("active");
   const { data: clients = [] } = useClients<{ id: string; name: string }>();
   const loadSeq = useRef(0);
@@ -108,6 +108,16 @@ export default function DocumentsTab({
         .filter(({ display, overdue }) => (filter === "overdue" ? overdue > 0 : matchesFilter(display, filter))),
     [docs, filter]
   );
+
+  /** What is still owed on the rows shown, per currency. */
+  const openAmounts = useMemo(() => {
+    const sums: Record<string, number> = {};
+    for (const { doc } of visible) {
+      if (doc.status === "canceled" || !(doc.outstanding > 0)) continue;
+      sums[doc.currency] = addMoney(sums[doc.currency] ?? 0, doc.outstanding);
+    }
+    return Object.entries(sums);
+  }, [visible]);
 
   const load = useCallback(async (): Promise<void> => {
     // Only the latest request may update the list (the client can change mid-load).
@@ -135,19 +145,10 @@ export default function DocumentsTab({
   }, [load]);
 
   useEffect(() => {
-    // A client filter change starts over: list, skeleton, and any open document.
+    // A client filter change starts over.
     setState("loading");
-    setOpenId(null);
     void load();
   }, [load]);
-
-  // Auto-open a freshly-issued document once, then hand the flag back to the shell.
-  useEffect(() => {
-    if (!initialOpenId) return;
-    setOpenId(initialOpenId);
-    setAutoPrompt(true);
-    onConsumedInitialOpen?.();
-  }, [initialOpenId, onConsumedInitialOpen]);
 
   // Exactly the rows on screen, so the filters choose what the accountant gets.
   const exportCsv = () => {
@@ -170,12 +171,10 @@ export default function DocumentsTab({
     return (
       <ChargeDocumentView
         documentId={openId}
-        autoPromptPdf={autoPrompt}
+        key={openId}
+        autoPromptPdf={openId === freshId}
         onChanged={() => void load()}
-        onClose={() => {
-          setOpenId(null);
-          setAutoPrompt(false);
-        }}
+        onClose={() => onOpenChange?.(null)}
       />
     );
   }
@@ -248,10 +247,20 @@ export default function DocumentsTab({
           {t("documents.exportCsv")}
         </Button>
       </div>
-      {visible.length !== docs.length && (
-        <p className="text-xs text-muted-foreground">
+      {(visible.length !== docs.length || openAmounts.length > 0) && (
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground">
           <bdi>{t("documents.showingCount", { shown: visible.length, total: docs.length })}</bdi>
-        </p>
+          {openAmounts.length > 0 && (
+            <span>
+              {t("payments.outstanding")}{" "}
+              {openAmounts.map(([currency, amount]) => (
+                <bdi key={currency} className="ms-2 font-mono font-semibold tabular-nums text-foreground">
+                  {formatCurrency(amount, currency, locale)}
+                </bdi>
+              ))}
+            </span>
+          )}
+        </div>
       )}
 
       {visible.length === 0 ? (
@@ -271,15 +280,15 @@ export default function DocumentsTab({
           </Button>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-2">
           {visible.map(({ doc: d, display, overdue }) => {
             const meta = STATUS_META[display];
             return (
             <button
               key={d.id}
               type="button"
-              onClick={() => setOpenId(d.id)}
-              className={`flex min-h-14 w-full flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-border p-4 text-start transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${meta.surface}`}
+              onClick={() => onOpenChange?.(d.id)}
+              className={`flex min-h-14 w-full flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-border px-4 py-3 text-start transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${meta.surface}`}
             >
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
