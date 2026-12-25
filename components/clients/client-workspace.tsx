@@ -164,9 +164,9 @@ export function ClientWorkspace({
           ? "createProject"
           : "logWork";
     const nextHref = nextAction === "followPayment"
-      ? `/reports?clientId=${overviewClient.id}`
+      ? `/reports?tab=documents&clientId=${overviewClient.id}`
       : nextAction === "createDocument"
-        ? `/reports?clientId=${overviewClient.id}`
+        ? `/reports?tab=billable&clientId=${overviewClient.id}`
         : nextAction === "createProject"
           ? `/projects?create=true&clientId=${overviewClient.id}`
           : `/entries?new=manual&clientId=${overviewClient.id}`;

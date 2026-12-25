@@ -95,3 +95,10 @@ export function calculateFixedMonthlyCharges(
 
   return lines;
 }
+
+/** First and last day (YYYY-MM-DD) of a YYYY-MM month. */
+export function monthBounds(month: string): { start: string; end: string } {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  return { start: `${month}-01`, end: `${month}-${String(lastDay).padStart(2, "0")}` };
+}

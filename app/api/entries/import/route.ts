@@ -6,6 +6,7 @@ import { parseBody } from "@/lib/api-validation";
 import { entryDate } from "@/lib/schemas/entries";
 import { CSV_IMPORT_BATCH_SIZE } from "@/lib/csv-entry-import";
 import { createLogger } from "@/lib/logger";
+import { resolveDefaultHourlyRate, type DefaultRate } from "@/lib/default-rate";
 
 const logger = createLogger("entries:import");
 
@@ -28,7 +29,7 @@ const importEntriesSchema = z.object({
 
 type ImportedEntry = z.infer<typeof importEntrySchema>;
 
-async function insertEntry(client: PoolClient, userId: string, entry: ImportedEntry) {
+async function insertEntry(client: PoolClient, userId: string, entry: ImportedEntry, fallback: DefaultRate | null) {
   // Keep the timestamp and reporting date coherent for imported historical work.
   // Noon UTC avoids crossing the selected calendar day in supported time zones.
   const startTime = new Date(`${entry.date}T12:00:00.000Z`);
@@ -36,9 +37,9 @@ async function insertEntry(client: PoolClient, userId: string, entry: ImportedEn
   const result = await client.query<{ id: string }>(
     `INSERT INTO time_entries
        (id, user_id, project_id, description, start_time, end_time, duration, date,
-        notes, is_billable, billing_kind, rate, tags)
+        notes, is_billable, billing_kind, rate, rate_label, tags)
      VALUES
-       (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8, $9, 'hourly', $10, '[]'::jsonb)
+       (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8, $9, 'hourly', $10, $11, '[]'::jsonb)
      RETURNING id`,
     [
       userId,
@@ -50,7 +51,8 @@ async function insertEntry(client: PoolClient, userId: string, entry: ImportedEn
       entry.date,
       entry.notes,
       entry.isBillable,
-      entry.rate,
+      entry.rate ?? fallback?.rate ?? null,
+      fallback?.label ?? null,
     ]
   );
   return result.rows[0].id;
@@ -102,9 +104,15 @@ export async function POST(request: NextRequest) {
         return { planLocked: true as const };
       }
 
+      // Rows without a rate in the CSV take the project's default hourly rate.
+      const fallbacks = new Map<string, DefaultRate>();
       const ids: string[] = [];
       for (const entry of parsed.data.entries) {
-        ids.push(await insertEntry(client, user.id, entry));
+        if (entry.rate === null && !fallbacks.has(entry.projectId)) {
+          fallbacks.set(entry.projectId, await resolveDefaultHourlyRate(client, user.id, entry.projectId));
+        }
+        const fallback = entry.rate === null ? fallbacks.get(entry.projectId) ?? null : null;
+        ids.push(await insertEntry(client, user.id, entry, fallback));
       }
       return { ids };
     });

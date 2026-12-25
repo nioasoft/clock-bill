@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { Link } from "@/src/i18n/navigation";
 import { useTimer } from "@/contexts/timer-context";
@@ -15,9 +15,8 @@ import { showSuccessToast, showErrorToast } from "@/lib/toast";
 import { messageForError } from "@/lib/api-error";
 import { readRecentWorkContext, writeRecentWorkContext } from "@/lib/recent-work-context";
 import { validateRequired, validateDate, validateNumber } from "@/lib/validation";
-import { appToday } from "@/lib/dates";
+import { dateInputValue } from "@/lib/date-input";
 import { useValidationMessage } from "@/lib/validation-messages";
-import { pickDefaultHourlyRate, type ClientRate } from "@/lib/schemas/rates";
 import { applyPercentDiscount, calcHourlyAmount, calcItemAmount } from "@/lib/money";
 import { formatCurrency } from "@/lib/currency";
 import { useKeyboardShortcut } from "@/hooks/use-keyboard-shortcut";
@@ -30,7 +29,22 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { HourglassSVG } from "@/components/ui/thematic-elements";
-import { DailyReconciliation } from "@/components/daily-reconciliation";
+import { DailyReconciliation, type UnloggedTask } from "@/components/daily-reconciliation";
+import { LoadError } from "@/components/load-error";
+import { RatesStatus } from "@/components/rates-status";
+import { useClientRates } from "@/hooks/use-client-rates";
+import { useUserFormats } from "@/hooks/use-user-formats";
+import { ContinueEntryButton } from "./continue-entry-button";
+import { EntriesPager, EntriesTotalsRow } from "./entries-list-summary";
+import {
+  ADHOC,
+  SNAPSHOT_RATE,
+  catalogRateId,
+  emptyEntryForm,
+  resolveRateSelection,
+  type RateSnapshot,
+} from "./entry-form-helpers";
+import { useEntriesList } from "./use-entries-list";
 import { WorkTemplatePicker, type WorkTemplate } from "@/components/work-template-picker";
 
 interface Project {
@@ -54,6 +68,7 @@ const EMPTY_CLIENTS: Client[] = [];
 interface TaskOption {
   id: string;
   name: string;
+  done: boolean;
 }
 
 interface TimeEntry {
@@ -110,17 +125,6 @@ function entryAmount(entry: TimeEntry): number {
   return applyPercentDiscount(base, entry.discountPercent);
 }
 
-/** Sentinel rateId for "+ פריט חד-פעמי…" (an ad-hoc, typed item not in the catalog). */
-const ADHOC = "__adhoc__";
-
-/**
- * Sentinel rateId for an edited hourly entry whose rate snapshot has no matching
- * catalog rate (it came from the profile/project default cascade, or the catalog
- * rate was deleted/renamed). Lets the picker show the entry's own rate as a
- * selected option so the price stays visible — never silently blank on edit.
- */
-const SNAPSHOT_RATE = "__entry_snapshot__";
-
 interface GroupedProjects {
   [clientId: string]: {
     clientName: string;
@@ -132,10 +136,8 @@ export default function EntriesPage() {
   const t = useTranslations("Entries");
   const tRoot = useTranslations();
   const locale = useLocale();
-  const intlLocale = locale === "en" ? "en-US" : "he-IL";
+  const formats = useUserFormats();
   const resolveValidation = useValidationMessage();
-  const [entries, setEntries] = useState<TimeEntry[]>([]);
-  const [entriesLoading, setEntriesLoading] = useState(true);
   // Shared, cache-deduped lists (one fetch per app, reused across navigation).
   // Stable empty defaults keep array identity constant while loading.
   const { data: projectsData, isPending: projectsLoading } = useProjects<Project>();
@@ -150,30 +152,13 @@ export default function EntriesPage() {
   // `appToday()` — NOT toISOString(), which is the UTC day and pre-fills yesterday
   // between local midnight and 03:00. Hardcoding the app timezone (rather than the
   // browser's) keeps this default aligned with the server's month/week boundaries.
-  const [formData, setFormData] = useState({
-    projectId: "",
-    taskId: "",
-    date: appToday(),
-    duration: "",
-    description: "",
-    notes: "",
-    isBillable: true,
-    billingKind: "hourly" as "hourly" | "item",
-    rateId: "",
-    quantity: "",
-    adhocName: "",
-    adhocUnit: "",
-    adhocPrice: "",
-    saveItemToClient: false,
-    discountPercent: "",
-  });
+  const [formData, setFormData] = useState(emptyEntryForm);
   const formCurrency =
     clients.find((client) => client.id === formClientId)?.currency ??
     editingEntry?.currency ??
     "ILS";
   const [formTasks, setFormTasks] = useState<TaskOption[]>([]);
-  const [formRates, setFormRates] = useState<ClientRate[]>([]);
-  const [ratesLoaded, setRatesLoaded] = useState(false);
+  const [templateSnapshot, setTemplateSnapshot] = useState<RateSnapshot | null>(null);
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [entryToDelete, setEntryToDelete] = useState<TimeEntry | null>(null);
@@ -205,73 +190,21 @@ export default function EntriesPage() {
     setFilters((prev) => ({ ...prev, startDate: start, endDate: end }));
   };
 
-  // Handle keyboard shortcut for quick entry
-  const handleQuickEntryShortcut = () => {
-    // Toggle the form
-    setShowForm((prev) => !prev);
-
-    // If opening the form, focus on the first input after a short delay
-    if (!showForm) {
-      setTimeout(() => {
-        const projectSelect = document.getElementById("projectId") as HTMLSelectElement;
-        if (projectSelect) {
-          projectSelect.focus();
-        }
-      }, 100);
-    }
-  };
-
-  // Keyboard shortcut: 'n' key toggles quick entry form
-  useKeyboardShortcut({
-    key: "n",
-    callback: handleQuickEntryShortcut,
-  });
-
-  // Escape closes the form via the Dialog's own onOpenChange — no shortcut needed.
-
-  // Fetch entries for the current filters. `silent` skips the loading state so a
-  // background refresh (e.g. after a timer stops) doesn't flash the whole table.
-  const fetchEntries = useCallback(
-    async (opts?: { silent?: boolean }) => {
-      try {
-        if (!opts?.silent) setEntriesLoading(true);
-
-        // Build query parameters for filtering
-        const params = new URLSearchParams();
-        if (filters.clientId) params.append("clientId", filters.clientId);
-        if (filters.projectId) params.append("projectId", filters.projectId);
-        if (filters.startDate) params.append("startDate", filters.startDate);
-        if (filters.endDate) params.append("endDate", filters.endDate);
-        if (filters.billingStatus) params.append("billingStatus", filters.billingStatus);
-
-        const response = await fetch(`/api/entries?${params.toString()}`);
-        const data = await response.json();
-
-        if (data.success) {
-          setEntries(data.entries || []);
-        }
-      } catch (error) {
-        console.error("Error fetching entries:", error);
-      } finally {
-        if (!opts?.silent) setEntriesLoading(false);
-      }
-    },
-    [filters]
-  );
-
-  // Fetch entries on mount and whenever filters change.
-  useEffect(() => {
-    fetchEntries();
-  }, [fetchEntries]);
+  // The list always comes back from the server after a change, so the rows, the
+  // totals and today's review stay consistent with each other.
+  const {
+    entries, total, totals, hasMore, status: listStatus, reload, loadMore, loadingMore, loadMoreError,
+  } = useEntriesList<TimeEntry>(filters);
+  const [reviewKey, setReviewKey] = useState(0);
+  const refreshList = useCallback(async () => {
+    setReviewKey((key) => key + 1);
+    if (!(await reload({ silent: true }))) showErrorToast(t("list.refreshError"));
+  }, [reload, t]);
 
   // Refetch when a timer is stopped elsewhere (e.g. the persistent timer bar),
   // so the just-saved record appears without a manual page refresh.
   const { onTimerStopped } = useTimer();
-  useEffect(() => {
-    return onTimerStopped(() => {
-      fetchEntries({ silent: true });
-    });
-  }, [onTimerStopped, fetchEntries]);
+  useEffect(() => onTimerStopped(() => void refreshList()), [onTimerStopped, refreshList]);
 
   // Fetch tasks when project changes in form
   useEffect(() => {
@@ -279,18 +212,20 @@ export default function EntriesPage() {
       setFormTasks([]);
       return;
     }
+    let cancelled = false;
     const fetchTasks = async () => {
       try {
         // Tasks are now global (Kanban board), filtered by project. The old
         // per-project /api/projects/[id]/tasks endpoint was removed.
         const response = await fetch(`/api/tasks?projectId=${formData.projectId}`);
         const data = await response.json();
-        if (data.success) {
-          // Only show todo/in_progress tasks; task `title` replaces the old `name`.
+        if (data.success && !cancelled) {
           setFormTasks(
-            (data.tasks || [])
-              .filter((t: { status: string }) => t.status !== "done")
-              .map((t: { id: string; title: string }) => ({ id: t.id, name: t.title }))
+            (data.tasks || []).map((task: { id: string; title: string; status: string }) => ({
+              id: task.id,
+              name: task.title,
+              done: task.status === "done",
+            }))
           );
         }
       } catch (error) {
@@ -298,81 +233,50 @@ export default function EntriesPage() {
       }
     };
     fetchTasks();
-  }, [formData.projectId]);
-
-  // Fetch the selected project's client rates (hourly + items) for the pickers.
-  useEffect(() => {
-    const clientId = projects.find((p) => p.id === formData.projectId)?.clientId;
-    if (!clientId) {
-      setFormRates([]);
-      setRatesLoaded(false);
-      return;
-    }
-    let cancelled = false;
-    setRatesLoaded(false);
-    (async () => {
-      try {
-        // projectId narrows to general rates + ones scoped to this project.
-        const res = await fetch(
-          `/api/clients/${clientId}/rates?projectId=${encodeURIComponent(formData.projectId)}`
-        );
-        const data = await res.json();
-        if (cancelled || !data.success) return;
-        setFormRates(data.rates as ClientRate[]);
-      } catch (error) {
-        console.error("Error fetching rates for entry:", error);
-      } finally {
-        if (!cancelled) setRatesLoaded(true);
-      }
-    })();
     return () => {
       cancelled = true;
     };
-  }, [formData.projectId, projects]);
+  }, [formData.projectId]);
 
-  // Preselect a rate/item once rates load (or kind changes). When editing, match
-  // the entry's snapshotted label first; otherwise pick the default/first of the kind.
+  // Finished tasks are hidden, except the one this entry belongs to.
+  const taskOptions = formTasks.filter((task) => !task.done || task.id === formData.taskId);
+
+  // The rates to pick from. An edited entry's project may be missing from the
+  // shared (non-archived) list, so fall back to the entry's own client.
+  const formRatesClientId =
+    projects.find((p) => p.id === formData.projectId)?.clientId ??
+    (editingEntry?.projectId === formData.projectId ? editingEntry?.clientId : undefined);
+  const { rates: formRates, status: ratesStatus, retry: retryRates } = useClientRates(
+    formRatesClientId,
+    formData.projectId
+  );
+
+  // The price saved on the edited entry / applied template.
+  const rateSnapshot = useMemo<RateSnapshot | null>(
+    () =>
+      editingEntry
+        ? {
+            billingKind: editingEntry.billingKind ?? "hourly",
+            rate: editingEntry.rate ?? null,
+            rateLabel: editingEntry.rateLabel ?? null,
+            unit: editingEntry.unit ?? null,
+          }
+        : templateSnapshot,
+    [editingEntry, templateSnapshot]
+  );
+  const rateMode = editingEntry ? "edit" : templateSnapshot ? "template" : "new";
+
+  // Preselect a rate/item once rates load (or the kind/source changes).
   useEffect(() => {
-    if (!ratesLoaded) return; // wait until we actually know this client's rates
-    setFormData((p) => {
-      if (p.billingKind === "hourly") {
-        const pool = formRates.filter((r) => r.kind === "hourly");
-        if (pool.some((r) => r.id === p.rateId)) return p; // keep a still-valid selection
-        if (editingEntry?.rateLabel) {
-          const match = pool.find((r) => r.name === editingEntry.rateLabel);
-          if (match) return { ...p, rateId: match.id };
-        }
-        // Editing without a catalog match: select the snapshot sentinel so the
-        // picker shows the entry's own rate (visible + preserved on submit),
-        // never silently swapping it for a different default.
-        if (editingEntry) {
-          return { ...p, rateId: editingEntry.rate != null ? SNAPSHOT_RATE : "" };
-        }
-        // New entry: default to the cascade's hourly rate.
-        return { ...p, rateId: pickDefaultHourlyRate(formRates)?.id ?? "" };
-      }
-      // item mode: keep a still-valid selection (including the ad-hoc sentinel)
-      const items = formRates.filter((r) => r.kind === "item");
-      if (p.rateId === ADHOC || items.some((r) => r.id === p.rateId)) return p;
-      // editing an item line: match the snapshot to a catalog item, else ad-hoc-prefill it
-      if (editingEntry?.billingKind === "item" && editingEntry.rateLabel) {
-        const match = items.find((r) => r.name === editingEntry.rateLabel);
-        if (match) return { ...p, rateId: match.id };
-        return {
-          ...p,
-          rateId: ADHOC,
-          adhocName: editingEntry.rateLabel ?? "",
-          adhocUnit: editingEntry.unit ?? "",
-          adhocPrice: editingEntry.rate != null ? String(editingEntry.rate) : "",
-        };
-      }
-      // new item line: first catalog item, or ad-hoc when the client has none
-      return { ...p, rateId: items[0]?.id ?? ADHOC };
-    });
-  }, [formRates, ratesLoaded, formData.billingKind, editingEntry]);
+    if (ratesStatus !== "ready") return;
+    setFormData((form) => resolveRateSelection(form, formRates, rateSnapshot, rateMode));
+  }, [formRates, ratesStatus, formData.billingKind, formData.rateId, rateSnapshot, rateMode]);
+
+  const ratesPending = formData.projectId !== "" && ratesStatus !== "ready";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (ratesPending) return; // never save against a price we haven't resolved
     setFormError("");
     setFieldErrors({});
 
@@ -438,20 +342,23 @@ export default function EntriesPage() {
       const isItem = formData.billingKind === "item";
       const isAdhoc = isItem && formData.rateId === ADHOC;
       const chosen = formRates.find((r) => r.id === formData.rateId);
+      // The saved price of the edited entry / applied template, same kind only
+      // (an item's unit price must never become an hourly rate).
+      const own = rateSnapshot?.billingKind === formData.billingKind ? rateSnapshot : null;
       // Ad-hoc lines carry typed name+price; catalog lines snapshot the chosen
       // rate. When editing and no catalog rate is chosen (rate deleted/renamed,
       // or it came from the profile default and never had a catalog entry), fall
       // back to the entry's own snapshot so editing other fields never zeroes it.
-      const itemRate = isAdhoc ? parseFloat(formData.adhocPrice) || 0 : chosen?.rate ?? editingEntry?.rate ?? null;
-      const itemLabel = isAdhoc ? formData.adhocName.trim() : chosen?.name ?? editingEntry?.rateLabel ?? null;
+      const itemRate = isAdhoc ? parseFloat(formData.adhocPrice) || 0 : chosen?.rate ?? own?.rate ?? null;
+      const itemLabel = isAdhoc ? formData.adhocName.trim() : chosen?.name ?? own?.rateLabel ?? null;
       // Ad-hoc items carry a typed unit noun ("יום"/"פגישה"); empty → null.
       // Catalog items snapshot the chosen rate's unit.
       const itemUnit = isAdhoc ? (formData.adhocUnit.trim() || null) : chosen?.unit ?? null;
       // Hourly lines snapshot the chosen hourly rate/label so the amount survives
       // create AND edit. Sending null here zeroes the entry's price (regression),
       // so fall back to the entry's own snapshot when nothing is chosen on edit.
-      const hourlyRate = chosen?.rate ?? editingEntry?.rate ?? null;
-      const hourlyLabel = chosen?.name ?? editingEntry?.rateLabel ?? null;
+      const hourlyRate = chosen?.rate ?? own?.rate ?? null;
+      const hourlyLabel = chosen?.name ?? own?.rateLabel ?? null;
       // Empty/invalid discount input → no discount (null); the API enforces 0–100.
       const parsedDiscount = parseFloat(formData.discountPercent);
       const discountPercent =
@@ -492,13 +399,7 @@ export default function EntriesPage() {
             billingKind: formData.billingKind,
           });
         }
-        if (isEditing) {
-          // Update existing entry in the list
-          setEntries(entries.map((e) => (e.id === data.entry.id ? data.entry : e)));
-        } else {
-          // Add the new entry to the list
-          setEntries([data.entry, ...entries]);
-        }
+        void refreshList();
 
         // Optionally persist an ad-hoc item to the client for reuse. Best-effort:
         // the entry is already saved, so a failure here only warns — it never
@@ -533,7 +434,7 @@ export default function EntriesPage() {
               body: JSON.stringify({
                 clientId: selectedProjectRecord.clientId,
                 projectId: formData.projectId,
-                rateId: formData.rateId || null,
+                rateId: catalogRateId(formRates, formData.rateId),
                 title: templateTitle.trim() || formData.description.trim(),
                 description: formData.description.trim(),
                 notes: formData.notes || null,
@@ -555,23 +456,8 @@ export default function EntriesPage() {
         }
 
         // Reset form and close
-        setFormData({
-          projectId: "",
-          taskId: "",
-          date: appToday(),
-          duration: "",
-          description: "",
-          notes: "",
-          isBillable: true,
-          billingKind: "hourly",
-          rateId: "",
-          quantity: "",
-          adhocName: "",
-          adhocUnit: "",
-          adhocPrice: "",
-          saveItemToClient: false,
-          discountPercent: "",
-        });
+        setFormData(emptyEntryForm());
+        setTemplateSnapshot(null);
         setShowForm(false);
         setEditingEntry(null);
         setFieldErrors({});
@@ -602,11 +488,12 @@ export default function EntriesPage() {
       return;
     }
     setEditingEntry(entry);
+    setTemplateSnapshot(null);
     setFormClientId(entry.clientId);
     setFormData({
       projectId: entry.projectId,
       taskId: entry.taskId || "",
-      date: entry.date.includes("T") ? entry.date.split("T")[0] : entry.date,
+      date: dateInputValue(entry.date),
       duration: entry.duration.toString(),
       description: entry.description,
       notes: entry.notes || "",
@@ -626,50 +513,28 @@ export default function EntriesPage() {
   const handleCancelEdit = () => {
     setEditingEntry(null);
     setFormClientId("");
-    setFormData({
-      projectId: "",
-      taskId: "",
-      date: appToday(),
-      duration: "",
-      description: "",
-      notes: "",
-      isBillable: true,
-      billingKind: "hourly",
-      rateId: "",
-      quantity: "",
-      adhocName: "",
-      adhocUnit: "",
-      adhocPrice: "",
-      saveItemToClient: false,
-      discountPercent: "",
-    });
+    setFormData(emptyEntryForm());
+    setTemplateSnapshot(null);
     setShowForm(false);
   };
 
   // Open a fresh manual-entry form directly in the requested mode. Lets the
   // header (and dashboard deep-links) jump straight to "hours" or "item" without
   // making the user open the form and then flip the toggle.
-  const openManualEntry = useCallback((kind: "hourly" | "item") => {
-    const recent = readRecentWorkContext();
+  const openManualEntry = useCallback((kind: "hourly" | "item", task?: UnloggedTask) => {
+    const recent = task ? null : readRecentWorkContext();
     const recentProject = recent && projects.find((project) => project.id === recent.projectId);
     setEditingEntry(null);
-    setFormClientId(recentProject?.clientId ?? "");
+    setTemplateSnapshot(null);
+    setFormError("");
+    setFormClientId(task?.clientId ?? recentProject?.clientId ?? "");
     setFormData({
-      projectId: recentProject?.id ?? "",
-      taskId: "",
-      date: appToday(),
-      duration: "",
-      description: "",
-      notes: "",
-      isBillable: true,
+      ...emptyEntryForm(),
+      projectId: task?.projectId ?? recentProject?.id ?? "",
+      taskId: task?.id ?? "",
+      description: task?.title ?? "",
       billingKind: kind,
       rateId: recent?.billingKind === kind ? recent.rateId ?? "" : "",
-      quantity: "",
-      adhocName: "",
-      adhocUnit: "",
-      adhocPrice: "",
-      saveItemToClient: false,
-      discountPercent: "",
     });
     setFieldErrors({});
     setSaveAsTemplate(false);
@@ -681,6 +546,12 @@ export default function EntriesPage() {
     const project = projects.find((item) => item.id === template.projectId);
     if (!project) return;
     setEditingEntry(null);
+    setTemplateSnapshot({
+      billingKind: template.billingKind,
+      rate: template.rate,
+      rateLabel: template.rateLabel,
+      unit: template.unit,
+    });
     setFormClientId(project.clientId);
     setFormData((current) => ({
       ...current,
@@ -693,13 +564,21 @@ export default function EntriesPage() {
       description: template.description,
       notes: template.notes ?? "",
       isBillable: template.isBillable,
-      adhocName: template.billingKind === "item" ? template.rateLabel ?? "" : "",
-      adhocUnit: template.billingKind === "item" ? template.unit ?? "" : "",
-      adhocPrice: template.billingKind === "item" && template.rate != null ? String(template.rate) : "",
+      // Filled from the snapshot when the template's item left the catalog.
+      adhocName: "",
+      adhocUnit: "",
+      adhocPrice: "",
       discountPercent: template.discountPercent != null ? String(template.discountPercent) : "",
     }));
     setFieldErrors({});
   }, [projects]);
+
+  // Keyboard shortcut: 'n' opens a new entry. Escape closes it via the Dialog.
+  useKeyboardShortcut({
+    key: "n",
+    callback: () => openManualEntry("hourly"),
+    disabled: showForm,
+  });
 
   // Deep link: /entries?new=item|manual&clientId=… opens the form in that mode
   // and, when possible, preselects the client's first active project.
@@ -707,6 +586,13 @@ export default function EntriesPage() {
     const params = new URLSearchParams(window.location.search);
     const mode = params.get("new");
     const requestedClientId = params.get("clientId");
+    // "View all entries" on a project page: every period of that project.
+    const requestedProjectId = params.get("projectId");
+    if (!mode && requestedProjectId) {
+      setFilters({ clientId: "", projectId: requestedProjectId, startDate: "", endDate: "", billingStatus: "" });
+      window.history.replaceState({}, "", window.location.pathname);
+      return;
+    }
     if (mode && requestedClientId && projectsLoading) return;
     if (mode === "item") openManualEntry("item");
     else if (mode === "manual") openManualEntry("hourly");
@@ -736,8 +622,7 @@ export default function EntriesPage() {
       const data = await response.json();
 
       if (data.success) {
-        // Remove entry from list
-        setEntries(entries.filter((e) => e.id !== entryToDelete.id));
+        void refreshList();
         setEntryToDelete(null);
         // Delete is only reachable from within the edit form — close it on success.
         setShowForm(false);
@@ -772,11 +657,11 @@ export default function EntriesPage() {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        showErrorToast(json.message || t("entry.restoreWriteOffError"));
+        showErrorToast(json.error_code ? messageForError(json, tRoot) : t("entry.restoreWriteOffError"));
         return;
       }
       showSuccessToast(t("entry.restoreWriteOffSuccess"));
-      fetchEntries({ silent: true });
+      void refreshList();
     } catch {
       showErrorToast(t("entry.restoreWriteOffError"));
     }
@@ -852,7 +737,11 @@ export default function EntriesPage() {
           </button>
         </PageHeader>
 
-        <DailyReconciliation onLogWork={() => openManualEntry("hourly")} />
+        <DailyReconciliation
+          onLogWork={() => openManualEntry("hourly")}
+          onLogTask={(task) => openManualEntry("hourly", task)}
+          refreshKey={reviewKey}
+        />
 
         {/* Filters Section */}
         <div className="mb-6 rounded-[var(--radius-card)] border border-border bg-card p-4">
@@ -1049,7 +938,8 @@ export default function EntriesPage() {
                       onChange={(v) => {
                         setFormClientId(v);
                         // The previous project belongs to another client now.
-                        setFormData({ ...formData, projectId: "", taskId: "" });
+                        setTemplateSnapshot(null);
+                        setFormData({ ...formData, projectId: "", taskId: "", rateId: "" });
                       }}
                       placeholder={t("form.selectClient")}
                       className="mt-1"
@@ -1069,7 +959,11 @@ export default function EntriesPage() {
                   <SimpleSelect
                     id="projectId"
                     value={formData.projectId}
-                    onChange={(v) => setFormData({ ...formData, projectId: v, taskId: "" })}
+                    onChange={(v) => {
+                      // Another project: its own default price applies.
+                      setTemplateSnapshot(null);
+                      setFormData({ ...formData, projectId: v, taskId: "", rateId: "" });
+                    }}
                     placeholder={
                       formMultiClient && !formClientId
                         ? t("form.selectClientFirst")
@@ -1095,7 +989,7 @@ export default function EntriesPage() {
                   )}
                 </div>
 
-                {formData.projectId && formTasks.length > 0 && (
+                {formData.projectId && taskOptions.length > 0 && (
                   <div className="col-span-2">
                     <label htmlFor="taskId" className="block text-sm font-medium text-foreground">
                       {t("form.taskLabel")}
@@ -1108,7 +1002,7 @@ export default function EntriesPage() {
                       disabled={submitting}
                       options={[
                         { value: "", label: t("form.noTask") },
-                        ...formTasks.map((task) => ({
+                        ...taskOptions.map((task) => ({
                           value: task.id,
                           label: task.name,
                         })),
@@ -1182,7 +1076,7 @@ export default function EntriesPage() {
                     </div>
 
                     {(formRates.some((r) => r.kind === "hourly") ||
-                      (formData.rateId === SNAPSHOT_RATE && editingEntry)) && (
+                      (formData.rateId === SNAPSHOT_RATE && rateSnapshot)) && (
                       <div className="col-span-2">
                         <label htmlFor="entryRate" className="block text-sm font-medium text-foreground">
                           {t("form.rateLabel")}
@@ -1194,15 +1088,15 @@ export default function EntriesPage() {
                           className="mt-1"
                           disabled={submitting}
                           options={[
-                            // The edited entry's own rate snapshot, shown when it
+                            // The entry's/template's own rate, shown when it
                             // has no catalog match (default-cascade or deleted rate)
                             // so the price stays visible and selectable.
-                            ...(formData.rateId === SNAPSHOT_RATE && editingEntry
+                            ...(formData.rateId === SNAPSHOT_RATE && rateSnapshot
                               ? [{
                                   value: SNAPSHOT_RATE,
                                   label: t("form.hourlyRateOption", {
-                                    name: editingEntry.rateLabel ?? "—",
-                                    rate: editingEntry.rate ?? 0,
+                                    name: rateSnapshot.rateLabel ?? "—",
+                                    rate: rateSnapshot.rate ?? 0,
                                   }),
                                 }]
                               : []),
@@ -1428,6 +1322,8 @@ export default function EntriesPage() {
                 )}
               </div>
 
+              <RatesStatus status={ratesStatus} onRetry={retryRates} />
+
               <div className="flex items-center justify-between gap-2">
                 {/* Delete lives inside edit only — a quiet text action, confirmed before it runs */}
                 {editingEntry ? (
@@ -1454,7 +1350,7 @@ export default function EntriesPage() {
                   </button>
                   <button
                     type="submit"
-                    disabled={submitting}
+                    disabled={submitting || ratesPending}
                     className="min-h-11 rounded-[var(--radius)] bg-primary px-4 py-2 text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
                   >
                     {submitting ? t("form.saving") : editingEntry ? t("form.update") : t("form.save")}
@@ -1465,10 +1361,14 @@ export default function EntriesPage() {
           </DialogContent>
         </Dialog>
 
+        {listStatus === "ready" && entries.length > 0 && <EntriesTotalsRow totals={totals} />}
+
         {/* Entries List */}
         <div className="rounded-[var(--radius-card)] bg-card shadow">
-          {entriesLoading ? (
-            <div className="p-8 text-center text-muted-foreground">{t("list.loading")}</div>
+          {listStatus === "loading" ? (
+            <div role="status" className="p-8 text-center text-muted-foreground">{t("list.loading")}</div>
+          ) : listStatus === "error" ? (
+            <LoadError message={t("list.error")} onRetry={() => void reload()} />
           ) : entries.length === 0 ? (
             <div className="relative">
               <EmptyState
@@ -1476,7 +1376,7 @@ export default function EntriesPage() {
                 message={t("empty.message")}
                 description={t("empty.description")}
                 actionLabel={t("empty.action")}
-                onAction={() => setShowForm(true)}
+                onAction={() => openManualEntry("hourly")}
               />
               <div className="absolute top-8 start-1/2 -translate-x-1/2 opacity-10 pointer-events-none">
                 <HourglassSVG className="w-32 h-32 text-primary" />
@@ -1517,7 +1417,7 @@ export default function EntriesPage() {
                       <tr key={entry.id} className="hover:bg-surface even:bg-surface/50">
                         <td className="whitespace-nowrap px-6 py-4">
                           <div className="text-sm text-foreground">
-                            {new Date(entry.date).toLocaleDateString(intlLocale)}
+                            {formats.date(entry.date)}
                           </div>
                         </td>
                       <td className="px-6 py-4 max-w-sm">
@@ -1594,10 +1494,11 @@ export default function EntriesPage() {
                       </td>
                       <td className="w-px whitespace-nowrap px-4 py-4 text-start">
                         <div className="flex items-center gap-1">
+                          <ContinueEntryButton entry={entry} />
                           {entry.writtenOffAt && (
                             <button
                               onClick={() => void handleRestoreWriteOff(entry)}
-                              className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius)] text-muted-foreground transition-colors hover:bg-surface hover:text-foreground"
+                              className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius)] text-muted-foreground transition-colors hover:bg-surface hover:text-foreground"
                               aria-label={t("entry.restoreWriteOff")}
                               title={t("entry.restoreWriteOff")}
                             >
@@ -1607,7 +1508,7 @@ export default function EntriesPage() {
                           <button
                             onClick={() => handleEdit(entry)}
                             disabled={!!entry.chargeDocumentId}
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius)] text-muted-foreground transition-colors hover:bg-surface hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
+                            className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius)] text-muted-foreground transition-colors hover:bg-surface hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
                             aria-label={t("entry.editAria")}
                             title={entry.chargeDocumentId ? t("entry.billedLocked", { number: entry.chargeDocNumber ?? 0 }) : t("entry.editTitle")}
                           >
@@ -1632,7 +1533,7 @@ export default function EntriesPage() {
                   <div className="flex items-center justify-between gap-2 mb-1.5">
                     <div className="flex min-w-0 items-center gap-1.5">
                       <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                        {new Date(entry.date).toLocaleDateString(intlLocale)}
+                        {formats.date(entry.date)}
                       </span>
                       {isEntryRunning(entry) && (
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-semibold text-success">
@@ -1669,10 +1570,11 @@ export default function EntriesPage() {
                       <span className="font-mono text-base font-bold tabular-nums text-foreground">
                         {formatCurrency(entryAmount(entry), entry.currency || "ILS", locale)}
                       </span>
+                      <ContinueEntryButton entry={entry} />
                       {entry.writtenOffAt && (
                         <button
                           onClick={() => void handleRestoreWriteOff(entry)}
-                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius)] border border-border text-muted-foreground transition-colors hover:bg-surface hover:text-foreground"
+                          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius)] border border-border text-muted-foreground transition-colors hover:bg-surface hover:text-foreground"
                           aria-label={t("entry.restoreWriteOff")}
                           title={t("entry.restoreWriteOff")}
                         >
@@ -1682,7 +1584,7 @@ export default function EntriesPage() {
                       <button
                         onClick={() => handleEdit(entry)}
                         disabled={!!entry.chargeDocumentId}
-                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius)] border border-border text-muted-foreground transition-colors hover:bg-surface hover:text-foreground active:bg-surface/80 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
+                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius)] border border-border text-muted-foreground transition-colors hover:bg-surface hover:text-foreground active:bg-surface/80 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
                         aria-label={t("entry.editAria")}
                         title={entry.chargeDocumentId ? t("entry.billedLocked", { number: entry.chargeDocNumber ?? 0 }) : t("entry.editTitle")}
                       >
@@ -1735,6 +1637,14 @@ export default function EntriesPage() {
                 </div>
               ))}
             </div>
+            <EntriesPager
+              shown={entries.length}
+              total={total}
+              hasMore={hasMore}
+              loading={loadingMore}
+              error={loadMoreError}
+              onLoadMore={() => void loadMore()}
+            />
           </>
         )}
         </div>

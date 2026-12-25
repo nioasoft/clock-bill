@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
 import { hasReachedBillingDay, effectiveBillingDay } from "@/lib/settlements";
 import { formatCurrency } from "@/lib/currency";
+import { ENTRY_AMOUNT_SQL, PROFILE_JOIN_SQL, UNBILLED_SQL } from "@/lib/entry-pricing";
 
 /**
  * GET /api/settlements/due
@@ -39,28 +40,18 @@ export async function GET(_request: NextRequest) {
     }>(
       `SELECT c.id AS client_id, c.name AS client_name, COALESCE(c.currency,'ILS') AS currency,
               c.settlement_billing_day,
-              COALESCE(SUM(
-                (CASE WHEN te.billing_kind = 'item'
-                     THEN COALESCE(te.quantity, 0) * COALESCE(te.rate, 0)
-                     ELSE (te.duration / 60.0) * COALESCE(te.rate, 0)
-                END) * (1 - COALESCE(te.discount_percent, 0) / 100.0)
-              ), 0) AS unbilled_total
+              COALESCE(SUM(${ENTRY_AMOUNT_SQL}), 0)::float8 AS unbilled_total
          FROM clients c
          JOIN projects p ON p.client_id = c.id
          JOIN time_entries te ON te.project_id = p.id
+         ${PROFILE_JOIN_SQL}
         WHERE c.user_id = $1
           AND c.settlement_billing_day IS NOT NULL
           AND c.is_active = true
-          AND te.charge_document_id IS NULL
-          AND te.is_billable = true
-          AND te.written_off_at IS NULL
+          AND ${UNBILLED_SQL}
         GROUP BY c.id, c.name, c.currency, c.settlement_billing_day`,
       [user.id]
     );
-    // NOTE: time_entries has no `amount` column. This SUM is an APPROXIMATE
-    // unbilled total (duration is in MINUTES → /60 = hours × rate; items =
-    // quantity × rate). It equals the exact charge for the common case
-    // (no billing-rounding configured); with rounding it slightly under-states.
     // The INNER JOIN guarantees each returned client has ≥1 unbilled billable
     // entry, so no HAVING is needed — the amount is display-only.
 

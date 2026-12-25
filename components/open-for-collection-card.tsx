@@ -53,7 +53,7 @@ export function OpenForCollectionCard() {
     <div className="bg-card border border-border/50 rounded-[var(--radius-card)] p-6">
       <div className="flex items-center justify-between mb-4">
         <h3 className="font-display text-xl font-semibold text-foreground">{t("openForCollection.title")}</h3>
-        <Link href="/reports" className="text-sm font-medium text-primary hover:underline min-h-[44px] flex items-center">
+        <Link href="/reports?tab=documents" className="text-sm font-medium text-primary hover:underline min-h-[44px] flex items-center">
           {t("openForCollection.viewAll")}
         </Link>
       </div>

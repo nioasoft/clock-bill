@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useRouter } from "@/src/i18n/navigation";
@@ -15,10 +15,13 @@ import { useValidationMessage } from "@/lib/validation-messages";
 import { messageForError } from "@/lib/api-error";
 import { fieldClass } from "@/lib/form-styles";
 import { ROUNDING_MODES, type RoundingMode } from "@/lib/rounding";
-import { useTranslations, useLocale } from "next-intl";
+import { useTranslations } from "next-intl";
 import { SimpleSelect } from "@/components/ui/simple-select";
 import { useClients, projectsQueryKey } from "@/hooks/use-clients";
 import { Button } from "@/components/ui/button";
+import { LoadError } from "@/components/load-error";
+import { useUserFormats } from "@/hooks/use-user-formats";
+import { showErrorToast } from "@/lib/toast";
 
 interface Client {
   id: string;
@@ -54,7 +57,7 @@ function ProjectsPageContent() {
   const t = useTranslations("Projects");
   const tRoot = useTranslations();
   const tRounding = useTranslations("Rounding");
-  const intlLocale = useLocale() === "en" ? "en-US" : "he-IL";
+  const formats = useUserFormats();
   const resolveValidation = useValidationMessage();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -64,6 +67,7 @@ function ProjectsPageContent() {
   const queryClient = useQueryClient();
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(true);
+  const [projectsError, setProjectsError] = useState(false);
   const [statusFilter, setStatusFilter] = useState<"active" | "archived">("active");
   const [showForm, setShowForm] = useState(false);
   const [formData, setFormData] = useState({
@@ -104,28 +108,31 @@ function ProjectsPageContent() {
     }
   }, [searchParams]);
 
-  useEffect(() => {
-    const fetchProjects = async () => {
-      try {
-        setProjectsLoading(true);
-        const url = statusFilter === "archived"
-          ? "/api/projects?status=archived"
-          : "/api/projects?status=active";
-        const response = await fetch(url);
-        const data = await response.json();
-
-        if (data.success) {
-          setProjects(data.projects || []);
-        }
-      } catch (error) {
-        console.error("Error fetching projects:", error);
-      } finally {
-        setProjectsLoading(false);
-      }
-    };
-
-    fetchProjects();
+  // Only the newest request may write: a slow response for the previous tab must
+  // not replace the current one's list.
+  const requestRef = useRef(0);
+  const fetchProjects = useCallback(async () => {
+    const request = ++requestRef.current;
+    setProjectsLoading(true);
+    setProjectsError(false);
+    try {
+      const response = await fetch(`/api/projects?status=${statusFilter}`);
+      const data = await response.json();
+      if (request !== requestRef.current) return;
+      if (!data.success) throw new Error("projects request failed");
+      setProjects(data.projects || []);
+    } catch (error) {
+      if (request !== requestRef.current) return;
+      console.error("Error fetching projects:", error);
+      setProjectsError(true);
+    } finally {
+      if (request === requestRef.current) setProjectsLoading(false);
+    }
   }, [statusFilter]);
+
+  useEffect(() => {
+    void fetchProjects();
+  }, [fetchProjects]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -273,11 +280,11 @@ function ProjectsPageContent() {
         // Status changed → refresh the shared projects list (pickers).
         void queryClient.invalidateQueries({ queryKey: projectsQueryKey });
       } else {
-        alert(data.error_code ? messageForError(data, tRoot) : t("errors.restoreFailed"));
+        showErrorToast(data.error_code ? messageForError(data, tRoot) : t("errors.restoreFailed"));
       }
     } catch (error) {
       console.error("Error restoring project:", error);
-      alert(t("errors.restoreFailed"));
+      showErrorToast(t("errors.restoreFailed"));
     }
   };
 
@@ -603,6 +610,8 @@ function ProjectsPageContent() {
         <div className="rounded-[var(--radius-card)] bg-card shadow">
           {projectsLoading ? (
           <div className="p-8 text-center text-muted-foreground" role="status" aria-live="polite">{t("loading")}</div>
+          ) : projectsError ? (
+            <LoadError message={t("list.error")} onRetry={() => void fetchProjects()} />
           ) : projects.length === 0 ? (
             <EmptyState
               icon={FolderOpen}
@@ -699,9 +708,9 @@ function ProjectsPageContent() {
                         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') router.push(`/projects/${project.id}`); }}
                       >
                         <bdi className="text-sm text-muted-foreground">
-                          {project.startDate ? new Date(project.startDate).toLocaleDateString(intlLocale) : "-"}
+                          {project.startDate ? formats.date(project.startDate) : "-"}
                           {" - "}
-                          {project.endDate ? new Date(project.endDate).toLocaleDateString(intlLocale) : t("noEndDate")}
+                          {project.endDate ? formats.date(project.endDate) : t("noEndDate")}
                         </bdi>
                       </td>
                       {statusFilter === "archived" && (
@@ -748,9 +757,9 @@ function ProjectsPageContent() {
                   <div className="mt-1 text-sm text-muted-foreground">{project.clientName}</div>
 
                   <bdi className="mt-1 block text-xs text-muted-foreground">
-                    {project.startDate ? new Date(project.startDate).toLocaleDateString(intlLocale) : "-"}
+                    {project.startDate ? formats.date(project.startDate) : "-"}
                     {" - "}
-                    {project.endDate ? new Date(project.endDate).toLocaleDateString(intlLocale) : t("noEndDate")}
+                    {project.endDate ? formats.date(project.endDate) : t("noEndDate")}
                   </bdi>
 
                   {statusFilter === "archived" && (

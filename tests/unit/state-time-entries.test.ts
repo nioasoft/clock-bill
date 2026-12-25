@@ -4,6 +4,7 @@
  * "billed", "editable" and elapsed time, used by routes, cron and UI.
  * See docs/implicit-state-machines.html §2–3.
  */
+import { UNBILLED_SQL } from "../../lib/entry-pricing";
 import { need, tryImport, src, eq, ok, run } from "./_state-harness";
 
 interface Row {
@@ -76,7 +77,7 @@ const cronRoute = src("app", "api", "cron", "notifications", "route.ts");
       eq(canEdit({ ...base, end_time: "x" }), true, "unbilled editable");
     }],
     ["billable list + create exclude running timers (end_time IS NOT NULL)", () => {
-      ok(billableRoute.includes("end_time IS NOT NULL"), "billable route lists running timers");
+      ok(billableRoute.includes("${UNBILLED_SQL}") && UNBILLED_SQL.includes("end_time IS NOT NULL"), "billable route lists running timers");
       ok(createRoute.includes("end_time IS NOT NULL"), "create can bill a running timer");
     }],
     ["entry PUT UPDATE is conditional on charge_document_id IS NULL (race)", () => {

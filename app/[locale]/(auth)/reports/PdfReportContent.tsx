@@ -8,15 +8,15 @@ import type {
   ReportEntry,
   RateLabelSummary,
   UserProfile,
-  ReportFilters,
 } from "./AdHocReportTab";
+import type { ReportFilters } from "./reportsUrl";
 
 interface PdfReportContentProps {
   /** The generated report payload (rows, summaries, fixed charges). */
   report: ReportData;
   /** The freelancer's business profile (header/footer), or null while loading. */
   userProfile: UserProfile | null;
-  /** Active report filters (date range used in the header). */
+  /** The filters the report was generated with (date range in the header). */
   filters: ReportFilters;
   /** Whether to render the work-times (start/end) column. */
   showWorkTimes: boolean;

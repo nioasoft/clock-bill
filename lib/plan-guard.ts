@@ -5,7 +5,8 @@
  * switches which client is active. Reads/deletes/archiving stay allowed.
  */
 import { NextResponse } from "next/server";
-import { getUserPlan } from "@/lib/entitlements";
+import type { PoolClient } from "pg";
+import { getUserPlan, resolvePlan, type PlanRow } from "@/lib/entitlements";
 
 /**
  * Given active client ids already ordered by rank DESC (most-active first) and
@@ -17,12 +18,18 @@ export function computeLockedClientIds(rankedActiveIds: string[], clientLimit: n
   return rankedActiveIds.slice(clientLimit);
 }
 
-/** The set of plan-locked client ids for a user (empty when unlimited/under cap). */
-export async function getLockedClientIds(userId: string): Promise<Set<string>> {
-  const plan = await getUserPlan(userId);
+/**
+ * The set of plan-locked client ids for a user (empty when unlimited/under cap).
+ *
+ * Inside withTransaction(), pass that transaction's client. Otherwise this
+ * checks out a SECOND pooled connection while the first is held, and a handful
+ * of concurrent writers (pool max 5) all wait on each other until they time out.
+ */
+export async function getLockedClientIds(userId: string, tx?: PoolClient): Promise<Set<string>> {
+  const plan = tx ? await getUserPlanInTransaction(userId, tx) : await getUserPlan(userId);
   if (!Number.isFinite(plan.clientLimit)) return new Set();
-  const { query } = await import("@/lib/db");
-  const result = await query<{ id: string }>(
+  const run = tx ? tx.query.bind(tx) : (await import("@/lib/db")).query;
+  const result = await run<{ id: string }>(
     `SELECT c.id
        FROM clients c
        LEFT JOIN projects p ON p.client_id = c.id AND p.user_id = c.user_id
@@ -37,6 +44,15 @@ export async function getLockedClientIds(userId: string): Promise<Set<string>> {
   );
   const ranked = result.rows.map((r) => r.id);
   return new Set(computeLockedClientIds(ranked, plan.clientLimit));
+}
+
+async function getUserPlanInTransaction(userId: string, tx: PoolClient) {
+  const result = await tx.query<PlanRow>(
+    `SELECT subscription_tier, subscription_status, subscription_period_end, founding, trial_ends_at
+       FROM user_profiles WHERE user_id = $1`,
+    [userId]
+  );
+  return resolvePlan(result.rows[0], new Date());
 }
 
 /** Type guard for the in-transaction plan-locked sentinel returned by routes. */

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isoDate } from "./dates";
 
 /** A single entry can't bill more than 24h. */
 const MAX_ENTRY_MINUTES = 24 * 60;
@@ -8,9 +9,7 @@ const MAX_QUANTITY = 1_000_000;
 
 /** Calendar date within a sane window: ~2 years back to +1 day (timezone slack),
  *  so entries can't be parked in arbitrary past/future VAT periods. */
-export const entryDate = z
-  .string({ message: "נא לבחור תאריך" })
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "תאריך לא תקין")
+export const entryDate = isoDate
   .refine((d) => {
     const t = Date.parse(`${d}T00:00:00Z`);
     if (Number.isNaN(t)) return false;

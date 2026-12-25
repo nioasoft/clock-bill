@@ -1,6 +1,7 @@
 import { createLogger } from "@/lib/logger";
 const logger = createLogger("api:public:doc:approve");
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
+import { logAuditEvent } from "@/lib/audit";
 import { isValidPublicToken } from "@/lib/public-token";
 import { enforceRateLimit, clientIp } from "@/lib/rate-limit";
 import { formatCurrency } from "@/lib/currency";
@@ -11,7 +12,7 @@ type Ctx = { params: Promise<{ token: string }> };
  * POST — the client approves a charge document via the public no-login page.
  * Auth is the bearer token itself (unguessable, expiring — same predicate as
  * the public page loader). Idempotent: a second click returns success.
- * Notifies the freelancer by email + push, fire-and-forget.
+ * Notifies the freelancer by email + push, after the response.
  */
 export async function POST(request: NextRequest, ctx: Ctx) {
   try {
@@ -66,14 +67,17 @@ export async function POST(request: NextRequest, ctx: Ctx) {
       approved_at: string;
     };
 
-    await adminQuery(
-      `INSERT INTO audit_events (id, actor_id, action, target_type, target_id, metadata)
-       VALUES (gen_random_uuid()::text, $1, 'charge_document.client_approved', 'charge_document', $2, $3)`,
-      [doc.user_id, doc.id, JSON.stringify({ docNumber: doc.doc_number, via: "public_link" })]
-    );
+    await logAuditEvent({
+      actorId: doc.user_id,
+      action: "charge_document.client_approved",
+      targetType: "charge_document",
+      targetId: doc.id,
+      metadata: { docNumber: doc.doc_number, via: "public_link" },
+    });
 
-    // Notify the freelancer — never fail the client's approval over it.
-    notifyOwner(doc).catch((error) => logger.error("approve notification failed:", error));
+    // Notify the freelancer — never fail the client's approval over it. after()
+    // keeps the serverless instance alive until the email and push are out.
+    after(() => notifyOwner(doc).catch((error) => logger.error("approve notification failed:", error)));
 
     return NextResponse.json({ success: true, data: { approvedAt: doc.approved_at } });
   } catch (error) {

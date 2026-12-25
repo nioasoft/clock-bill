@@ -6,6 +6,7 @@ import { getUser } from "@/lib/auth";
 import { parseBody } from "@/lib/api-validation";
 import { patchChargeDocumentSchema } from "@/lib/schemas/charge-documents";
 import { buildLineFromEntry, chargeDocActions, computeDocumentTotal, type BillableEntry } from "@/lib/charge-documents";
+import { EFFECTIVE_RATE_SQL, PROFILE_JOIN_SQL } from "@/lib/entry-pricing";
 import { resolveRounding } from "@/lib/rounding";
 import { documentBalance, recomputeChargeStatus } from "@/lib/charge-documents-server";
 
@@ -118,7 +119,7 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
       if (addTimeEntryId) {
         const er = await client.query(
           `SELECT te.id, te.date::text AS "date", te.description, te.notes, te.billing_kind AS "billingKind", te.duration,
-                  te.quantity, te.rate, te.rate_label AS "rateLabel", te.item_ref AS "itemRef", te.unit AS "unit",
+                  te.quantity, ${EFFECTIVE_RATE_SQL} AS "rate", te.rate_label AS "rateLabel", te.item_ref AS "itemRef", te.unit AS "unit",
                   te.discount_percent AS "discountPercent",
                   p.name AS "projectName",
                   p.billing_rounding AS "projectRounding",
@@ -126,6 +127,7 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
              FROM time_entries te
              JOIN projects p ON te.project_id = p.id
              JOIN clients  c ON p.client_id = c.id
+             ${PROFILE_JOIN_SQL}
             WHERE te.id = $1 AND te.user_id = $2 AND p.client_id = $3
               AND te.end_time IS NOT NULL
               AND te.charge_document_id IS NULL AND te.is_billable = true AND te.written_off_at IS NULL

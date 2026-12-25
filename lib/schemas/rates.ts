@@ -4,6 +4,9 @@ export type RateKind = "hourly" | "item";
 export type BillingKind = "hourly" | "item";
 
 export interface ClientRateInput {
+  /** Existing row id. Sent back on save so the row is updated in place, keeping
+   *  the tasks / work templates that reference it attached. */
+  id?: string;
   kind: RateKind;
   name: string;
   rate: number;
@@ -19,6 +22,7 @@ export interface ClientRate extends ClientRateInput {
 
 /** One rate/item row as accepted from the client on a client save. */
 export const clientRateSchema: z.ZodType<ClientRateInput> = z.object({
+  id: z.string().trim().min(1).max(100).optional(),
   kind: z.enum(["hourly", "item"]),
   name: z.string().trim().min(1, "יש להזין שם לתעריף").max(100, "שם התעריף ארוך מדי"),
   rate: z.number().min(0, "התעריף לא יכול להיות שלילי"),
@@ -66,6 +70,7 @@ export function cleanClientRates(rates: ClientRateInput[]): ClientRateInput[] {
   const base = rates
     .filter((r) => r.name.trim() !== "")
     .map((r) => ({
+      ...(r.id ? { id: r.id } : {}),
       kind: r.kind,
       name: r.name.trim(),
       rate: r.rate,

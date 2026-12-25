@@ -10,7 +10,7 @@
  */
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { createAuthMiddleware, APIError } from "better-auth/api";
+import { createAuthMiddleware, getSessionFromCtx, APIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { polar, checkout, portal, webhooks } from "@polar-sh/better-auth";
 import { db } from "@/src/db";
@@ -37,39 +37,10 @@ import {
   isEmailConfigured,
   type EmailLocale,
 } from "@/lib/email";
+import { resolveEmailLocale } from "@/lib/auth/email-locale";
+import { linkPolarCustomer } from "@/lib/auth/polar-customer";
 
 const logger = createLogger("auth");
-
-/**
- * Best-effort recipient locale for transactional emails. Better Auth passes the
- * originating `Request` to its send hooks; we read the locale from (in order):
- *   1. the URL path prefix (`/en/...` → en; Hebrew is prefix-less default),
- *   2. the `NEXT_LOCALE` cookie,
- *   3. the `Accept-Language` header,
- * and fall back to Hebrew. No catalog — the bilingual strings are inline below.
- */
-function resolveEmailLocale(request?: Request): EmailLocale {
-  if (!request) return "he";
-  try {
-    // 1. Path prefix — English routes are namespaced under /en.
-    const { pathname } = new URL(request.url);
-    if (/^\/en(\/|$)/.test(pathname)) return "en";
-    if (/^\/he(\/|$)/.test(pathname)) return "he";
-
-    // 2. NEXT_LOCALE cookie (set by next-intl when the user picks a language).
-    const cookie = request.headers.get("cookie") ?? "";
-    const cookieLocale = cookie.match(/(?:^|;\s*)NEXT_LOCALE=([^;]+)/)?.[1];
-    if (cookieLocale === "en") return "en";
-    if (cookieLocale === "he") return "he";
-
-    // 3. Accept-Language — first tag wins if it's English.
-    const accept = request.headers.get("accept-language") ?? "";
-    if (/^\s*en\b/i.test(accept)) return "en";
-  } catch {
-    // Malformed URL/headers — fall through to the Hebrew default.
-  }
-  return "he";
-}
 
 /**
  * Resolve the recipient locale for a transactional email, preferring the user's
@@ -153,16 +124,21 @@ const googleEnabled = Boolean(googleClientId && googleClientSecret);
 
 /**
  * Webhooks can arrive late or out of order; drop events that would move the
- * profile backwards (see subscriptionEventDecision). A missing profile row is
- * logged — the UPDATE would otherwise silently hit 0 rows.
+ * profile backwards (see subscriptionEventDecision). A missing profile throws so
+ * Polar retries, except for a deleted user, whose final events are expected.
  */
 async function shouldApplyEvent(userId: string, event: SubscriptionEvent): Promise<boolean> {
   // ponytail: read-then-write, not atomic; webhooks for one user rarely overlap.
   // Upgrade to a conditional UPDATE if Polar ever delivers them concurrently.
   const stored = await getStoredSubscription(userId);
   if (!stored) {
-    logger.error("Polar webhook: no user_profiles row", { userId, kind: event.kind });
-    return false;
+    const owner = await query(`SELECT 1 FROM "user" WHERE id = $1`, [userId]);
+    if (owner.rows.length === 0) {
+      logger.info("Polar webhook: event for a deleted user ignored", { userId, kind: event.kind });
+      return false;
+    }
+    logger.error("Polar webhook: no user_profiles row", undefined, { userId, kind: event.kind });
+    throw new Error("Polar webhook: no user_profiles row");
   }
   if (subscriptionEventDecision(stored, event) === "ignore") {
     logger.info("Polar webhook: stale event ignored", { userId, ...event, stored });
@@ -177,7 +153,7 @@ async function shouldApplyEvent(userId: string, event: SubscriptionEvent): Promi
  * The Polar SDK deserializes webhook payloads to camelCase with rich types
  * (`currentPeriodEnd` is a `Date`), so we normalize to the ISO strings our
  * `EntitlementUpdate` contract expects. `externalId` is the Better Auth user id
- * (Polar customer `external_id`, set via `createCustomerOnSignUp`).
+ * (Polar customer `external_id`, set at checkout).
  */
 async function syncSubscription(
   kind: SubscriptionEvent["kind"],
@@ -193,13 +169,14 @@ async function syncSubscription(
     logger.error("Polar webhook: subscription without customer.externalId");
     return;
   }
-  const tier = tierForProductId(sub.productId, getProductTierMap());
-  if (!tier) {
-    logger.error("Polar webhook: unknown productId", { productId: sub.productId });
-    return;
-  }
   if (sub.id && !(await shouldApplyEvent(externalId, { kind, subscriptionId: sub.id, status: sub.status ?? "" }))) {
     return;
+  }
+  const tier = tierForProductId(sub.productId, getProductTierMap());
+  if (!tier) {
+    // Throw so Polar retries: this is a missing POLAR_PRODUCT_* env, not noise.
+    logger.error("Polar webhook: unknown productId", undefined, { productId: sub.productId });
+    throw new Error("Polar webhook: unknown productId");
   }
   const periodEnd =
     sub.currentPeriodEnd instanceof Date
@@ -222,7 +199,9 @@ const polarWebhookSecret = process.env.POLAR_WEBHOOK_SECRET;
 const polarPlugin = polarEnabled
   ? polar({
       client: getPolar(),
-      createCustomerOnSignUp: true,
+      // Off: the plugin's signup hooks throw on any Polar error AFTER the user row
+      // is committed, which skips our profile/trial seed. Checkout links instead.
+      createCustomerOnSignUp: false,
       use: [
         checkout({
           products: [
@@ -423,32 +402,45 @@ export const auth = betterAuth({
       if (PASSWORD_PATHS.has(ctx.path)) {
         assertStrongPassword((ctx.body as { password?: unknown } | undefined)?.password);
       }
+      // Must succeed before payment: an unlinked customer pays without a plan.
+      if (polarEnabled && ctx.path === "/checkout") {
+        const session = await getSessionFromCtx(ctx);
+        if (session) {
+          try {
+            await linkPolarCustomer(session.user, getPolar());
+          } catch (error) {
+            logger.error("Failed to link Polar customer before checkout", error, { userId: session.user.id });
+            throw new APIError("BAD_GATEWAY", { message: "לא ניתן לפתוח את עמוד התשלום כרגע. נסו שוב בעוד רגע." });
+          }
+        }
+      }
     }),
   },
   databaseHooks: {
     user: {
       create: {
-        after: async (createdUser) => {
+        after: async (createdUser, context) => {
           // Seed a profile row + start the 14-day Unlimited trial. Best-effort:
           // never fail signup because of this.
           try {
             const { buildTrialStart } = await import("@/lib/trial");
             const { startedAt, endsAt } = buildTrialStart(new Date());
+            const locale = resolveEmailLocale(context?.request);
             // Bind the tenant context so the INSERT satisfies RLS once enforced.
             setUserContext(createdUser.id);
             await query(
               `INSERT INTO user_profiles
                  (id, user_id, default_currency, preferred_pdf_template, theme,
-                  trial_started_at, trial_ends_at, trial_used, created_at, updated_at)
+                  trial_started_at, trial_ends_at, trial_used, locale, created_at, updated_at)
                VALUES (gen_random_uuid()::text, $1, 'ILS', 'modern', 'dark',
-                  $2, $3, true, NOW(), NOW())
+                  $2, $3, true, $4, NOW(), NOW())
                ON CONFLICT (user_id) DO NOTHING`,
-              [createdUser.id, startedAt.toISOString(), endsAt.toISOString()]
+              [createdUser.id, startedAt.toISOString(), endsAt.toISOString(), locale]
             );
             // Day-0 welcome (best-effort; sendEmail no-ops without RESEND_API_KEY).
             const { trialWelcomeEmail } = await import("@/lib/emails/trial");
             const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "https://www.clock-bill.com";
-            const { subject, html } = trialWelcomeEmail("he", appUrl);
+            const { subject, html } = trialWelcomeEmail(locale, appUrl);
             if (createdUser.email) {
               await sendEmail({ to: createdUser.email, subject, html });
             }

@@ -70,16 +70,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     const oldLogoUrl = currentResult.rows[0]?.logo_url;
 
-    // Delete old logo file if exists
-    if (oldLogoUrl) {
-      try {
-        await deleteFile(oldLogoUrl);
-      } catch (error) {
-        logger.error("Failed to delete old logo:", error);
-        // Continue even if old file deletion fails
-      }
-    }
-
     // Upload new logo using storage adapter
     const logoUrl = await uploadFile(file, user.id, "logos");
 
@@ -103,6 +93,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         { success: false, error_code: "PROFILE_NOT_FOUND", message: "פרופיל לא נמצא" },
         { status: 404 }
       );
+    }
+
+    // Delete the old file last, so a failed upload never leaves a dead URL
+    if (oldLogoUrl) {
+      try {
+        await deleteFile(oldLogoUrl);
+      } catch (error) {
+        logger.error("Failed to delete old logo:", error);
+        // The new file is already live; a leftover old file is harmless.
+      }
     }
 
     return NextResponse.json({

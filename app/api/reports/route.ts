@@ -2,10 +2,12 @@ import { createLogger } from "@/lib/logger";
 const logger = createLogger("api:reports");
 import { NextRequest, NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
+import { isCalendarDate } from "@/lib/schemas/dates";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { calculateFixedMonthlyCharges } from "@/lib/fixed-charges";
-import { addMoney, applyPercentDiscount, calcHourlyAmount, calcItemAmount } from "@/lib/money";
-import { resolveRounding, roundBillableMinutes } from "@/lib/rounding";
+import { addMoney } from "@/lib/money";
+import { EFFECTIVE_RATE_SQL, PROFILE_JOIN_SQL, isChargeable, priceEntry } from "@/lib/entry-pricing";
+import { resolveRounding } from "@/lib/rounding";
 
 /**
  * GET /api/reports
@@ -33,6 +35,9 @@ export async function GET(request: NextRequest) {
     const projectId = searchParams.get("projectId");
     const startDate = searchParams.get("startDate");
     const endDate = searchParams.get("endDate");
+    if ([startDate, endDate].some((d) => d && !isCalendarDate(d))) {
+      return NextResponse.json({ success: false, error_code: "INVALID_DATE", message: "תאריך לא תקין" }, { status: 400 });
+    }
     const includeFixedCharges = searchParams.get("includeFixedCharges") !== "0";
 
     // Build query with filters
@@ -48,6 +53,7 @@ export async function GET(request: NextRequest) {
         te.tags,
         te.notes,
         te.is_billable,
+        te.written_off_at,
         te.created_at,
         te.billing_kind,
         te.rate,
@@ -58,7 +64,8 @@ export async function GET(request: NextRequest) {
         te.discount_percent,
         p.name as project_name,
         p.billing_rounding as project_rounding,
-        c.default_rate as hourly_rate,
+        ${EFFECTIVE_RATE_SQL} as effective_rate,
+        up.default_billing_rounding as profile_rounding,
         c.billing_rounding as client_rounding,
         c.currency,
         c.name as client_name,
@@ -70,6 +77,7 @@ export async function GET(request: NextRequest) {
       FROM time_entries te
       JOIN projects p ON te.project_id = p.id
       JOIN clients c ON p.client_id = c.id
+      ${PROFILE_JOIN_SQL}
       WHERE te.user_id = $1
     `;
     const queryParams: (string | number | boolean | null)[] = [user.id];
@@ -151,13 +159,8 @@ export async function GET(request: NextRequest) {
       fixed_monthly_end_date: string | null;
     };
 
-    // Profile-level billing base (cascade's lowest tier: project > client >
-    // profile > 'none'), entries, and fixed projects — one transaction.
-    const { profileRow, entryRows, fixedRows } = await withTransaction(async (client) => {
-      const profile = await client.query<{ default_billing_rounding: string | null; default_rate: number | null }>(
-        `SELECT default_billing_rounding, default_rate FROM user_profiles WHERE user_id = $1`,
-        [user.id]
-      );
+    // Entries and fixed projects — one transaction.
+    const { entryRows, fixedRows } = await withTransaction(async (client) => {
       const entriesRes = await client.query<{
         id: string;
         project_id: string;
@@ -169,6 +172,7 @@ export async function GET(request: NextRequest) {
         tags: unknown;
         notes: string | null;
         is_billable: boolean;
+        written_off_at: string | null;
         created_at: string;
         billing_kind: string | null;
         rate: number | null;
@@ -179,7 +183,8 @@ export async function GET(request: NextRequest) {
         discount_percent: number | null;
         project_name: string;
         project_rounding: string | null;
-        hourly_rate: number | null;
+        effective_rate: number | null;
+        profile_rounding: string | null;
         client_rounding: string | null;
         currency: string;
         client_name: string;
@@ -192,28 +197,21 @@ export async function GET(request: NextRequest) {
       const fixedRes = includeFixed
         ? await client.query<FixedProjectRow>(fixedProjectsQuery, fixedProjectsParams)
         : { rows: [] as FixedProjectRow[] };
-      return { profileRow: profile.rows[0], entryRows: entriesRes.rows, fixedRows: fixedRes.rows };
+      return { entryRows: entriesRes.rows, fixedRows: fixedRes.rows };
     });
-
-    const baseRounding = profileRow?.default_billing_rounding ?? null;
-    const baseRate = profileRow?.default_rate ?? null;
 
     const entries = entryRows.map((entry) => {
       const isItem = entry.billing_kind === "item";
-      // Hourly lines fall back to the client default_rate when no snapshot rate.
-      const effectiveRate = entry.rate ?? entry.hourly_rate ?? baseRate;
-      // Hourly time is billed on rounded minutes per the client/project policy;
-      // raw `duration` stays the worked time used for hours aggregates below.
-      const roundingMode = resolveRounding(entry.project_rounding, entry.client_rounding, baseRounding);
-      const billedMinutes = isItem
-        ? entry.duration
-        : roundBillableMinutes(entry.duration, roundingMode);
-      const amount = applyPercentDiscount(
-        isItem
-          ? calcItemAmount(entry.quantity, entry.rate)
-          : calcHourlyAmount(billedMinutes, effectiveRate),
-        entry.discount_percent
-      );
+      const price = priceEntry({
+        billingKind: entry.billing_kind,
+        duration: entry.duration,
+        quantity: entry.quantity,
+        rate: entry.effective_rate,
+        billingRounding: resolveRounding(entry.project_rounding, entry.client_rounding, entry.profile_rounding),
+        discountPercent: entry.discount_percent,
+      });
+      // Non-billable and written-off work keeps its hours but is worth nothing.
+      const amount = isChargeable(entry) ? price.amount : 0;
 
       return {
         id: entry.id,
@@ -229,14 +227,15 @@ export async function GET(request: NextRequest) {
         startTime: entry.start_time,
         endTime: entry.end_time,
         duration: entry.duration,
-        billedMinutes,
+        billedMinutes: price.billedMinutes,
         date: entry.date,
         tags: entry.tags || [],
         notes: entry.notes,
         isBillable: entry.is_billable,
+        writtenOff: Boolean(entry.written_off_at),
         pricingModel: isItem ? "item" : "hourly",
         billingKind: isItem ? "item" : "hourly",
-        hourlyRate: effectiveRate,
+        hourlyRate: entry.effective_rate,
         rateLabel: entry.rate_label,
         quantity: entry.quantity,
         itemRef: entry.item_ref,

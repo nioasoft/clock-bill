@@ -79,7 +79,7 @@ export function SettlementsDueCard() {
             <div className="flex items-center gap-4 shrink-0">
               <span className="font-mono text-sm font-medium tabular-nums text-foreground">{c.amountLabel}</span>
               <Link
-                href="/reports"
+                href={`/reports?tab=billable&clientId=${c.clientId}`}
                 className="text-sm font-medium text-primary hover:underline min-h-[44px] flex items-center"
               >
                 {t("settlementsDue.createDocument")}

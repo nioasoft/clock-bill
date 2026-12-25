@@ -14,15 +14,11 @@ import { TimerStopModal } from "./timer-stop-modal";
 import { TimerDeepLink } from "./timer-deeplink";
 import { brandName } from "@/lib/brand";
 import { useProfile } from "@/hooks/use-profile";
+import { SignedOutError, useSession } from "@/hooks/use-session";
+import { usePendingBusinessName } from "@/hooks/use-pending-business-name";
+import { SessionError } from "./session-error";
 import { localePrefixFromPath } from "@/lib/locale-path";
 import { setLocaleCookie } from "@/lib/locale-preference";
-
-interface User {
-  id: string;
-  email: string;
-  role?: string;
-  name?: string | null;
-}
 
 interface AppLayoutProps {
   children: React.ReactNode;
@@ -33,8 +29,8 @@ export function AppLayout({ children }: AppLayoutProps) {
   const pathname = usePathname();
   const locale = useLocale();
   const tCommon = useTranslations("common");
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Cached across navigation, so the full-screen loader shows only on first load.
+  const { data: user, error, isPending, refetch } = useSession();
   // Shared profile query (deduped with theme/notifications/page consumers).
   const { data: profile } = useProfile();
   // Guards the stored-locale sync so it runs once and can never loop.
@@ -46,55 +42,13 @@ export function AppLayout({ children }: AppLayoutProps) {
     return false;
   });
 
+  usePendingBusinessName(user?.email);
+
+  // Only a real "signed out" answer leaves the page; a failed check offers a retry.
+  const signedOut = error instanceof SignedOutError;
   useEffect(() => {
-    const fetchUser = async () => {
-      try {
-        const response = await fetch("/api/auth/session");
-        const data = await response.json();
-
-        if (data.success && data.user) {
-          setUser(data.user);
-          // Apply a business name captured at signup. Email verification means
-          // the profile PATCH can't run during registration (no session yet),
-          // so it's stashed and applied here on the first authenticated load.
-          // Only apply when the stash is bound to THIS user's email and is
-          // unexpired — so a stale value can't bleed onto a different user on a
-          // shared browser.
-          const raw = localStorage.getItem("pendingBusinessName");
-          if (raw) {
-            localStorage.removeItem("pendingBusinessName");
-            try {
-              const stash = JSON.parse(raw) as { name?: string; email?: string; expiresAt?: number };
-              const fresh = typeof stash.expiresAt === "number" && stash.expiresAt > Date.now();
-              const sameUser =
-                typeof stash.email === "string" &&
-                stash.email === String(data.user.email ?? "").toLowerCase();
-              if (stash.name && fresh && sameUser) {
-                void fetch("/api/profile", {
-                  method: "PATCH",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ businessName: stash.name }),
-                }).catch(() => {
-                  // Non-fatal: the user can set the business name later in settings.
-                });
-              }
-            } catch {
-              // Malformed/legacy value — ignore (already removed).
-            }
-          }
-        } else {
-          router.push("/login");
-        }
-      } catch (error) {
-        console.error("Error fetching user:", error);
-        router.push("/login");
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchUser();
-  }, [router]);
+    if (signedOut) router.push("/login");
+  }, [signedOut, router]);
 
   // Apply the user's saved interface-language preference. Runs once per mount
   // (ref-guarded → no redirect loop): if the stored locale differs from the
@@ -133,7 +87,7 @@ export function AppLayout({ children }: AppLayoutProps) {
     });
   };
 
-  if (loading) {
+  if (isPending) {
     return (
       <main
         id="main-content"
@@ -156,9 +110,8 @@ export function AppLayout({ children }: AppLayoutProps) {
     );
   }
 
-  if (!user) {
-    return null;
-  }
+  if (signedOut) return null;
+  if (!user) return <SessionError onRetry={() => void refetch()} />;
 
   return (
     // Expose the desktop sidebar width as a CSS var so viewport-fixed bars a

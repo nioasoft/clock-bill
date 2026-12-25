@@ -3,6 +3,9 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, LoaderCircle } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
+import { useQueryClient } from "@tanstack/react-query";
+import { cacheSavedProfile, type Profile } from "@/hooks/use-profile";
+import { CURRENCY_CODES } from "@/lib/currencies-list";
 import { CURRENCY_SYMBOLS } from "@/lib/currency";
 import { PROFESSIONS, getProfession } from "@/lib/professions";
 import { ROUNDING_MODES } from "@/lib/rounding";
@@ -22,7 +25,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SimpleSelect } from "@/components/ui/simple-select";
 
-const CURRENCY_OPTIONS = ["ILS", "USD", "EUR", "USDT", "BTC", "ETH"];
 const TOTAL_STEPS = 2;
 
 interface OnboardingModalProps {
@@ -35,6 +37,7 @@ export function OnboardingModal({ onDone }: OnboardingModalProps) {
   const tRounding = useTranslations("Rounding");
   const locale = useLocale();
   const { theme, setTheme } = useTheme();
+  const queryClient = useQueryClient();
 
   const [step, setStep] = useState(1);
   const [profession, setProfession] = useState<string>("other");
@@ -98,6 +101,8 @@ export function OnboardingModal({ onDone }: OnboardingModalProps) {
         }),
       });
       if (!response.ok) throw new Error("save failed");
+      const data = await response.json();
+      if (data.profile) cacheSavedProfile(queryClient, data.profile as Profile);
       onDone();
     } catch {
       setError(t("saveError"));
@@ -118,6 +123,9 @@ export function OnboardingModal({ onDone }: OnboardingModalProps) {
       // Best-effort: never trap a brand-new user behind this flow because the
       // "onboarded" flag failed to persist. Dismiss regardless.
     } finally {
+      // Keep the cached profile in step, or returning to the dashboard within
+      // its stale window would open this again.
+      cacheSavedProfile(queryClient, { onboarded: true });
       onDone();
     }
   }
@@ -189,7 +197,7 @@ export function OnboardingModal({ onDone }: OnboardingModalProps) {
                     id="ob-currency"
                     value={currency}
                     onChange={setCurrency}
-                    options={CURRENCY_OPTIONS.map((option) => ({
+                    options={CURRENCY_CODES.map((option) => ({
                       value: option,
                       label: `${option} ${CURRENCY_SYMBOLS[option] ?? ""}`.trim(),
                     }))}

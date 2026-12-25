@@ -119,7 +119,7 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       if (projectCheck.rows.length === 0) return { error: "project" as const };
 
       const { getLockedClientIds } = await import("@/lib/plan-guard");
-      if ((await getLockedClientIds(user.id)).has(projectCheck.rows[0].client_id)) {
+      if ((await getLockedClientIds(user.id, client)).has(projectCheck.rows[0].client_id)) {
         return { planLocked: true as const };
       }
 

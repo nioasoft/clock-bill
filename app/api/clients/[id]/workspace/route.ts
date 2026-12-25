@@ -8,6 +8,7 @@ import {
 import { buildLineFromEntry } from "@/lib/charge-documents";
 import { addMoney } from "@/lib/money";
 import { resolveRounding } from "@/lib/rounding";
+import { EFFECTIVE_RATE_SQL, PROFILE_JOIN_SQL } from "@/lib/entry-pricing";
 import { createLogger } from "@/lib/logger";
 
 const logger = createLogger("api:clients:workspace");
@@ -78,7 +79,7 @@ export async function GET(_request: Request, { params }: Context) {
       query<WorkspaceEntry & Record<string, unknown>>(
         `SELECT c.id AS "clientId", p.id AS "projectId", p.name AS "projectName",
                 te.id, te.description, te.notes, te.billing_kind AS "billingKind",
-                te.duration, te.quantity, te.rate, te.rate_label AS "rateLabel",
+                te.duration, te.quantity, ${EFFECTIVE_RATE_SQL} AS "rate", te.rate_label AS "rateLabel",
                 te.item_ref AS "itemRef", te.unit,
                 te.discount_percent AS "discountPercent",
                 p.billing_rounding AS "projectRounding",
@@ -86,6 +87,7 @@ export async function GET(_request: Request, { params }: Context) {
            FROM time_entries te
            JOIN projects p ON p.id = te.project_id AND p.user_id = $1
            JOIN clients c ON c.id = p.client_id AND c.user_id = $1
+           ${PROFILE_JOIN_SQL}
           WHERE te.user_id = $1 AND c.id = $2
             AND te.charge_document_id IS NULL
             AND te.is_billable = TRUE

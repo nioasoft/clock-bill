@@ -6,6 +6,7 @@ import {
   useEffect,
   useState,
   useCallback,
+  useMemo,
   useRef,
   type ReactNode,
 } from "react";
@@ -15,13 +16,16 @@ import { useRouter } from "@/src/i18n/navigation";
 import { useNotifications } from "@/hooks/use-notifications";
 import { useKeyboardShortcut } from "@/hooks/use-keyboard-shortcut";
 import { useProjects } from "@/hooks/use-clients";
+import { useClientRates, type RatesStatus } from "@/hooks/use-client-rates";
+import { isPublicPath, isSignInPath } from "@/hooks/public-routes";
+import { useQueryClient } from "@tanstack/react-query";
 import React from "react";
 import { showSuccessToast, showErrorToast } from "@/lib/toast";
 import { ToastAction, type ToastActionElement } from "@/components/ui/toast";
 import { haptic } from "@/lib/haptics";
-import { pickDefaultHourlyRate, type ClientRate } from "@/lib/schemas/rates";
+import type { ClientRate } from "@/lib/schemas/rates";
 import { messageForError } from "@/lib/api-error";
-import { writeRecentWorkContext } from "@/lib/recent-work-context";
+import { keepOrDefaultRateId, writeRecentWorkContext } from "@/lib/recent-work-context";
 
 interface RunningTimer {
   id: string;
@@ -51,6 +55,22 @@ interface TaskOption {
   name: string;
 }
 
+/** Body of POST /api/timer/start. */
+export interface StartTimerInput {
+  projectId: string;
+  taskId: string | null;
+  description: string | null;
+  rate: number | null;
+  rateLabel: string | null;
+}
+
+interface StopTimerOptions {
+  /** The caller sets the task status itself, so don't offer "mark done". */
+  managed?: boolean;
+  /** Called when the user closes the stop dialog without stopping. */
+  onCancel?: () => void;
+}
+
 interface TimerContextValue {
   /** All currently running timers (multiple allowed), newest first. */
   runningTimers: RunningTimer[];
@@ -74,6 +94,8 @@ interface TimerContextValue {
   timerTasks: TaskOption[];
   /** Hourly rates of the selected project's client (for the "תעריף" dropdown). */
   timerRates: ClientRate[];
+  timerRatesStatus: RatesStatus;
+  retryTimerRates: () => void;
   selectedRateId: string;
   setSelectedRateId: (id: string) => void;
   timerDescription: string;
@@ -91,7 +113,9 @@ interface TimerContextValue {
   setStopTimerHours: (hours: string) => void;
   setStopTimerMinutes: (minutes: string) => void;
   handleStartTimer: () => Promise<void>;
-  handleStopTimer: (entryId: string, opts?: { managed?: boolean }) => void;
+  /** Start a timer with explicit values. Resolves true when it started. */
+  startTimerWith: (input: StartTimerInput) => Promise<boolean>;
+  handleStopTimer: (entryId: string, opts?: StopTimerOptions) => void;
   stopTimerCanComplete: boolean;
   stopTimerMarkDone: boolean;
   setStopTimerMarkDone: (value: boolean) => void;
@@ -129,6 +153,8 @@ const defaultTimerValue: TimerContextValue = {
   selectedTask: "",
   timerTasks: [],
   timerRates: [],
+  timerRatesStatus: "idle",
+  retryTimerRates: noop,
   selectedRateId: "",
   setSelectedRateId: noop,
   timerDescription: "",
@@ -146,6 +172,7 @@ const defaultTimerValue: TimerContextValue = {
   setStopTimerHours: noop,
   setStopTimerMinutes: noop,
   handleStartTimer: asyncNoop,
+  startTimerWith: async () => false,
   handleStopTimer: noop,
   stopTimerCanComplete: false,
   stopTimerMarkDone: true,
@@ -169,8 +196,6 @@ export function useTimer(): TimerContextValue {
 interface TimerProviderProps {
   children: ReactNode;
 }
-
-const PUBLIC_ROUTES = ["/", "/login", "/register", "/forgot-password", "/reset-password"];
 
 /** Live elapsed for a single timer, accounting for ticking since the last API sync. */
 function liveElapsed(
@@ -198,9 +223,8 @@ function formatElapsed(minutes: number, seconds: number): string {
 export function TimerProvider({ children }: TimerProviderProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const isPublicRoute = PUBLIC_ROUTES.some((route) =>
-    route === "/" ? pathname === "/" : pathname.startsWith(route)
-  );
+  const isPublicRoute = isPublicPath(pathname);
+  const t = useTranslations("Timer.toasts");
   // Root translator so messageForError can resolve errors.* keys locale-aware.
   const tRoot = useTranslations();
 
@@ -220,7 +244,6 @@ export function TimerProvider({ children }: TimerProviderProps) {
   const [selectedProject, setSelectedProject] = useState("");
   const [selectedTask, setSelectedTask] = useState("");
   const [timerTasks, setTimerTasks] = useState<TaskOption[]>([]);
-  const [timerRates, setTimerRates] = useState<ClientRate[]>([]);
   const [selectedRateId, setSelectedRateId] = useState("");
   const [timerDescription, setTimerDescription] = useState("");
   const [startingTimer, setStartingTimer] = useState(false);
@@ -241,6 +264,15 @@ export function TimerProvider({ children }: TimerProviderProps) {
   // Callback listeners for when a timer stops (e.g. dashboard refreshes stats)
   const onTimerStoppedRef = useRef<Array<(entryId?: string) => void>>([]);
   const onTimerStartedRef = useRef<Array<() => void>>([]);
+  const onStopCancelRef = useRef<(() => void) | null>(null);
+
+  // The session and lists are cached across navigation. Reaching a sign-in page
+  // ends that user's visit, so nothing cached may greet the next one.
+  const queryClient = useQueryClient();
+  const isSignInRoute = isSignInPath(pathname);
+  useEffect(() => {
+    if (isSignInRoute) queryClient.clear();
+  }, [isSignInRoute, queryClient]);
 
   const { checkLongTimer, resetLongTimerNotification } = useNotifications();
 
@@ -257,11 +289,10 @@ export function TimerProvider({ children }: TimerProviderProps) {
       }
       const data = await response.json();
       setIsAuthenticated(true);
+      // A failed sync keeps the timers already on screen.
       if (data.success && Array.isArray(data.timers)) {
         setRunningTimers(data.timers);
         setLastApiUpdate(Date.now());
-      } else {
-        setRunningTimers([]);
       }
     } catch (error) {
       console.error("Error fetching running timers:", error);
@@ -355,42 +386,20 @@ export function TimerProvider({ children }: TimerProviderProps) {
     fetchTasks();
   }, [selectedProject]);
 
-  // Fetch the selected project's client hourly rates (for the "תעריף" dropdown)
-  // and preselect the default hourly rate. Items are excluded — timers are hourly.
+  // Hourly rates of the selected project's client (for the "תעריף" dropdown).
+  // Items are excluded: timers are hourly. A rate already chosen (the remembered
+  // one, or the user's pick) stays as long as the client still has it.
+  const selectedClientId = projects.find((p) => p.id === selectedProject)?.clientId;
+  const {
+    rates: clientRates,
+    status: timerRatesStatus,
+    retry: retryTimerRates,
+  } = useClientRates(selectedClientId, selectedProject);
+  const timerRates = useMemo(() => clientRates.filter((r) => r.kind === "hourly"), [clientRates]);
   useEffect(() => {
-    if (!selectedProject) {
-      setTimerRates([]);
-      setSelectedRateId("");
-      return;
-    }
-    const clientId = projects.find((p) => p.id === selectedProject)?.clientId;
-    if (!clientId) {
-      setTimerRates([]);
-      setSelectedRateId("");
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        // projectId narrows to general rates + ones scoped to this project.
-        const res = await fetch(
-          `/api/clients/${clientId}/rates?projectId=${encodeURIComponent(selectedProject)}`
-        );
-        const data = await res.json();
-        if (cancelled || !data.success) return;
-        const hourly: ClientRate[] = (data.rates || []).filter(
-          (r: ClientRate) => r.kind === "hourly"
-        );
-        setTimerRates(hourly);
-        setSelectedRateId(pickDefaultHourlyRate(hourly)?.id ?? "");
-      } catch (error) {
-        console.error("Error fetching client rates for timer:", error);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedProject, projects]);
+    if (timerRatesStatus !== "ready") return;
+    setSelectedRateId((current) => keepOrDefaultRateId(timerRates, current));
+  }, [timerRates, timerRatesStatus]);
 
   // Long timer notification — based on the longest-running (non-paused) timer.
   useEffect(() => {
@@ -431,12 +440,13 @@ export function TimerProvider({ children }: TimerProviderProps) {
 
     const primary = runningTimers[0];
     const originalTitle = document.title;
+    const pausedLabel = t("pausedTitle");
     const countPrefix = runningTimers.length > 1 ? `(${runningTimers.length}) ` : "";
 
     const updateTitle = () => {
       const { minutes, seconds } = liveElapsed(primary, lastApiUpdate);
       document.title = `${countPrefix}${formatElapsed(minutes, seconds)} - ${
-        primary.pausedAt ? "מושהה - " : ""
+        primary.pausedAt ? `${pausedLabel} - ` : ""
       }ClockBill`;
     };
 
@@ -446,68 +456,73 @@ export function TimerProvider({ children }: TimerProviderProps) {
       clearInterval(interval);
       document.title = originalTitle;
     };
-  }, [runningTimers, lastApiUpdate]);
+  }, [runningTimers, lastApiUpdate, t]);
 
-  const handleStartTimer = useCallback(async () => {
-    if (!selectedProject) {
-      showErrorToast("נא לבחור פרויקט");
-      return;
-    }
-
+  // POST a new timer; shared by the start modal and "continue" on a past entry.
+  const startTimerWith = useCallback(async (input: StartTimerInput): Promise<boolean> => {
     setStartingTimer(true);
     try {
       const response = await fetch("/api/timer/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          projectId: selectedProject,
-          taskId: selectedTask || null,
-          // A selected task IS the "what am I working on" — default the
-          // description to its title (matches the Kanban move-to-in_progress path).
-          description:
-            timerDescription ||
-            (selectedTask ? timerTasks.find((t) => t.id === selectedTask)?.name ?? null : null),
-          rate: timerRates.find((r) => r.id === selectedRateId)?.rate ?? null,
-          rateLabel: timerRates.find((r) => r.id === selectedRateId)?.name ?? null,
-        }),
+        body: JSON.stringify(input),
       });
-
       const data = await response.json();
-
-      if (data.success) {
-        const selectedProjectRecord = projects.find((project) => project.id === selectedProject);
-        writeRecentWorkContext({
-          projectId: selectedProject,
-          clientId: selectedProjectRecord?.clientId ?? "",
-          rateId: selectedRateId || undefined,
-          billingKind: "hourly",
-        });
-        setShowTimerModal(false);
-        setSelectedProject("");
-        setSelectedTask("");
-        setSelectedRateId("");
-        setTimerDescription("");
-        haptic("success");
-        showSuccessToast("הטיימר הופעל בהצלחה");
-        await fetchRunningTimer();
-        onTimerStartedRef.current.forEach((cb) => cb());
-      } else {
-        showErrorToast(
-          data.error_code
-            ? messageForError(data, tRoot)
-            : (data.message || "שגיאה בהתחלת הטיימר")
-        );
+      if (!data.success) {
+        showErrorToast(data.error_code ? messageForError(data, tRoot) : t("startError"));
+        return false;
       }
+      haptic("success");
+      showSuccessToast(t("started"));
+      await fetchRunningTimer();
+      onTimerStartedRef.current.forEach((cb) => cb());
+      return true;
     } catch (error) {
       console.error("Error starting timer:", error);
-      showErrorToast("שגיאה בהתחלת הטיימר");
+      showErrorToast(t("startError"));
+      return false;
     } finally {
       setStartingTimer(false);
     }
-  }, [selectedProject, selectedTask, timerDescription, timerTasks, timerRates, selectedRateId, fetchRunningTimer, tRoot, projects]);
+  }, [fetchRunningTimer, t, tRoot]);
+
+  const handleStartTimer = useCallback(async () => {
+    if (!selectedProject) {
+      showErrorToast(t("projectRequired"));
+      return;
+    }
+    // Never start on a rate we haven't resolved yet (the button is disabled too).
+    if (timerRatesStatus !== "ready") return;
+
+    const rate = timerRates.find((r) => r.id === selectedRateId);
+    const started = await startTimerWith({
+      projectId: selectedProject,
+      taskId: selectedTask || null,
+      // A selected task IS the "what am I working on" — default the
+      // description to its title (matches the Kanban move-to-in_progress path).
+      description:
+        timerDescription ||
+        (selectedTask ? timerTasks.find((task) => task.id === selectedTask)?.name ?? null : null),
+      rate: rate?.rate ?? null,
+      rateLabel: rate?.name ?? null,
+    });
+    if (!started) return;
+
+    writeRecentWorkContext({
+      projectId: selectedProject,
+      clientId: selectedClientId ?? "",
+      rateId: selectedRateId || undefined,
+      billingKind: "hourly",
+    });
+    setShowTimerModal(false);
+    setSelectedProject("");
+    setSelectedTask("");
+    setSelectedRateId("");
+    setTimerDescription("");
+  }, [selectedProject, selectedClientId, selectedTask, timerDescription, timerTasks, timerRates, timerRatesStatus, selectedRateId, startTimerWith, t]);
 
   const handleStopTimer = useCallback(
-    (entryId: string, opts?: { managed?: boolean }) => {
+    (entryId: string, opts?: StopTimerOptions) => {
       const timer = runningTimers.find((t) => t.id === entryId);
       if (!timer) return;
 
@@ -522,6 +537,7 @@ export function TimerProvider({ children }: TimerProviderProps) {
       const hours = Math.floor(totalMinutes / 60);
       const minutes = totalMinutes % 60;
 
+      onStopCancelRef.current = opts?.onCancel ?? null;
       setStopTimerTargetId(entryId);
       setStopTimerDescription(timer.description || "");
       // Carry over notes written while the timer was running, so the stop modal
@@ -566,6 +582,7 @@ export function TimerProvider({ children }: TimerProviderProps) {
       const data = await response.json();
 
       if (data.success) {
+        onStopCancelRef.current = null;
         setRunningTimers((prev) => prev.filter((t) => t.id !== entryId));
         setElapsedTimes((prev) => {
           const next = { ...prev };
@@ -576,31 +593,33 @@ export function TimerProvider({ children }: TimerProviderProps) {
         setStopTimerTargetId(null);
         haptic("success");
         showSuccessToast(
-          "הטיימר נעצר ונשמר בהצלחה",
+          t("stopped"),
           React.createElement(
             ToastAction,
             {
-              altText: "צפה ברשומות",
+              altText: t("viewEntries"),
               onClick: () => router.push("/entries"),
             },
-            "צפה ברשומות"
+            t("viewEntries")
           ) as unknown as ToastActionElement
         );
         // Notify listeners (e.g. dashboard stats refresh). Pass the stopped
         // entry id so listeners can tell whether it's the one they care about.
         onTimerStoppedRef.current.forEach((cb) => cb(entryId));
       } else {
-        showErrorToast(data.message || "שגיאה בעצירת הטיימר");
+        showErrorToast(data.error_code ? messageForError(data, tRoot) : t("stopError"));
       }
     } catch (error) {
       console.error("Error stopping timer:", error);
-      showErrorToast("שגיאה בעצירת הטיימר");
+      showErrorToast(t("stopError"));
     } finally {
       setStoppingTimer(false);
     }
-  }, [router, stopTimerTargetId, stopTimerDescription, stopTimerNotes, stopTimerHours, stopTimerMinutes, stopTimerCanComplete, stopTimerMarkDone]);
+  }, [router, stopTimerTargetId, stopTimerDescription, stopTimerNotes, stopTimerHours, stopTimerMinutes, stopTimerCanComplete, stopTimerMarkDone, t, tRoot]);
 
   const cancelStopTimer = useCallback(() => {
+    onStopCancelRef.current?.();
+    onStopCancelRef.current = null;
     setShowStopTimerModal(false);
     setStopTimerTargetId(null);
     setStopTimerDescription("");
@@ -622,19 +641,19 @@ export function TimerProvider({ children }: TimerProviderProps) {
 
         if (data.success) {
           haptic("light");
-          showSuccessToast("הטיימר הושהה בהצלחה");
+          showSuccessToast(t("paused"));
           await fetchRunningTimer();
         } else {
-          showErrorToast(data.message || "שגיאה בהשהיית הטיימר");
+          showErrorToast(data.error_code ? messageForError(data, tRoot) : t("pauseError"));
         }
       } catch (error) {
         console.error("Error pausing timer:", error);
-        showErrorToast("שגיאה בהשהיית הטיימר");
+        showErrorToast(t("pauseError"));
       } finally {
         setPausingTimerId(null);
       }
     },
-    [fetchRunningTimer]
+    [fetchRunningTimer, t, tRoot]
   );
 
   const handleResumeTimer = useCallback(
@@ -650,19 +669,19 @@ export function TimerProvider({ children }: TimerProviderProps) {
 
         if (data.success) {
           haptic("light");
-          showSuccessToast("הטיימר חודש בהצלחה");
+          showSuccessToast(t("resumed"));
           await fetchRunningTimer();
         } else {
-          showErrorToast(data.message || "שגיאה בחידוש הטיימר");
+          showErrorToast(data.error_code ? messageForError(data, tRoot) : t("resumeError"));
         }
       } catch (error) {
         console.error("Error resuming timer:", error);
-        showErrorToast("שגיאה בחידוש הטיימר");
+        showErrorToast(t("resumeError"));
       } finally {
         setResumingTimerId(null);
       }
     },
-    [fetchRunningTimer]
+    [fetchRunningTimer, t, tRoot]
   );
 
   // Save notes on a running timer mid-work. Optimistically updates the local
@@ -680,18 +699,18 @@ export function TimerProvider({ children }: TimerProviderProps) {
           setRunningTimers((prev) =>
             prev.map((t) => (t.id === entryId ? { ...t, notes: notes || null } : t))
           );
-          showSuccessToast("ההערות נשמרו");
+          showSuccessToast(t("notesSaved"));
           return true;
         }
-        showErrorToast(data.message || "שגיאה בשמירת ההערות");
+        showErrorToast(data.error_code ? messageForError(data, tRoot) : t("notesError"));
         return false;
       } catch (error) {
         console.error("Error updating timer notes:", error);
-        showErrorToast("שגיאה בשמירת ההערות");
+        showErrorToast(t("notesError"));
         return false;
       }
     },
-    []
+    [t, tRoot]
   );
 
   // Keyboard shortcut: 't' always opens the start modal. With multiple timers,
@@ -749,6 +768,8 @@ export function TimerProvider({ children }: TimerProviderProps) {
     selectedTask,
     timerTasks,
     timerRates,
+    timerRatesStatus,
+    retryTimerRates,
     selectedRateId,
     setSelectedRateId,
     timerDescription,
@@ -766,6 +787,7 @@ export function TimerProvider({ children }: TimerProviderProps) {
     setStopTimerHours,
     setStopTimerMinutes,
     handleStartTimer,
+    startTimerWith,
     handleStopTimer,
     stopTimerCanComplete,
     stopTimerMarkDone,

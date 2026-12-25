@@ -13,6 +13,7 @@ import { isThemeId } from "@/lib/themes";
 import { normalizeDashboardConfig } from "@/lib/dashboard-widgets";
 import { isProfessionId } from "@/lib/professions";
 import { ROUNDING_MODES } from "@/lib/rounding";
+import { REMINDER_TIME_PATTERN } from "@/lib/push-schedule";
 
 const logger = createLogger("api:profile");
 
@@ -56,7 +57,7 @@ const updateProfileSchema = z.object({
   longTimerEnabled: z.boolean().optional(),
   longTimerThreshold: z.number().optional(),
   dailyReminderEnabled: z.boolean().optional(),
-  dailyReminderTime: z.string().max(50).nullable().optional(),
+  dailyReminderTime: z.string().regex(REMINDER_TIME_PATTERN, "שעת תזכורת לא תקינה").nullable().optional(),
   workingHours: z.number().optional(),
   dateFormat: z.string().max(50).nullable().optional(),
   timeFormat: z.string().max(50).nullable().optional(),
@@ -487,6 +488,8 @@ export async function PATCH(request: Request): Promise<NextResponse> {
                  bank_account_number as "bankAccountNumber", bank_branch as "bankBranch",
                  bank_swift as "bankSwift", pdf_primary_color as "pdfPrimaryColor",
                  pdf_accent_color as "pdfAccentColor",
+                 COALESCE(pdf_primary_text, 'light') as "pdfPrimaryText", COALESCE(pdf_accent_text, 'light') as "pdfAccentText",
+                 COALESCE(vat_registered, false) as "vatRegistered", vat_rate as "vatRate",
                  long_timer_enabled as "longTimerEnabled", long_timer_threshold as "longTimerThreshold",
                  daily_reminder_enabled as "dailyReminderEnabled", daily_reminder_time as "dailyReminderTime",
                  last_reminder_date as "lastReminderDate", working_hours as "workingHours",

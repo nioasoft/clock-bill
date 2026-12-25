@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Download } from "lucide-react";
 import { useTranslations, useLocale } from "next-intl";
 import { formatDate } from "@/lib/format";
 import { formatCurrency } from "@/lib/currency";
@@ -8,23 +9,20 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { SimpleSelect } from "@/components/ui/simple-select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useClients } from "@/hooks/use-clients";
+import { appToday } from "@/lib/dates";
+import { buildDocumentsCsv, type CsvDocument } from "./documentsCsv";
 import ChargeDocumentView from "./ChargeDocumentView";
 import { STATUS_META, displayStatus, matchesFilter, type ChargeDocDisplayStatus, type ChargeDocFilter } from "./statusMeta";
 
-interface DocumentRow {
+interface DocumentRow extends CsvDocument {
   id: string;
-  doc_number: number;
   status: string;
-  currency: string;
-  total: number;
   gross: number;
-  outstanding: number;
-  issued_at: string;
   paid_at: string | null;
   canceled_at: string | null;
   approved_at: string | null;
   approved_by: string | null;
-  client_name: string;
 }
 
 type LoadState = "loading" | "error" | "ready";
@@ -65,6 +63,9 @@ function sortDocs(rows: DocumentRow[]): DocumentRow[] {
 }
 
 interface DocumentsTabProps {
+  /** Only this client's documents ("" = every client). Lives in the URL. */
+  clientId?: string;
+  onClientChange?: (clientId: string) => void;
   /** Document id to auto-open on mount (freshly issued); prompts a PDF export. */
   initialOpenId?: string | null;
   /** Called once after the initialOpenId has been consumed (opened). */
@@ -76,6 +77,8 @@ interface DocumentsTabProps {
  * opens a full ChargeDocumentView (inline) on click.
  */
 export default function DocumentsTab({
+  clientId = "",
+  onClientChange,
   initialOpenId,
   onConsumedInitialOpen,
 }: DocumentsTabProps = {}) {
@@ -87,6 +90,8 @@ export default function DocumentsTab({
   // True only for a doc opened via initialOpenId (freshly issued) — drives the PDF prompt.
   const [autoPrompt, setAutoPrompt] = useState(false);
   const [filter, setFilter] = useState<ChargeDocFilter>("active");
+  const { data: clients = [] } = useClients<{ id: string; name: string }>();
+  const loadSeq = useRef(0);
 
   // Client-side: the list is already fetched whole (API caps at 5000), so
   // filtering here costs nothing and avoids a refetch per selection.
@@ -100,9 +105,13 @@ export default function DocumentsTab({
   );
 
   const load = useCallback(async (): Promise<void> => {
+    // Only the latest request may update the list (the client can change mid-load).
+    const seq = ++loadSeq.current;
     try {
-      const res = await fetch("/api/charge-documents");
+      const params = clientId ? `?${new URLSearchParams({ clientId }).toString()}` : "";
+      const res = await fetch(`/api/charge-documents${params}`);
       const json = await res.json();
+      if (seq !== loadSeq.current) return;
       if (!res.ok || !json.success) {
         setState("error");
         return;
@@ -110,9 +119,9 @@ export default function DocumentsTab({
       setDocs(sortDocs(json.data as DocumentRow[]));
       setState("ready");
     } catch {
-      setState("error");
+      if (seq === loadSeq.current) setState("error");
     }
-  }, []);
+  }, [clientId]);
 
   // Manual retry: reset to the loading skeleton, then refetch.
   const retry = useCallback((): void => {
@@ -121,21 +130,35 @@ export default function DocumentsTab({
   }, [load]);
 
   useEffect(() => {
-    // load() only setState()s after an awaited fetch (not synchronously), so it
-    // does not cause the cascading-render problem the rule guards against.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    // A client filter change starts over: list, skeleton, and any open document.
+    setState("loading");
+    setOpenId(null);
     void load();
   }, [load]);
 
   // Auto-open a freshly-issued document once, then hand the flag back to the shell.
   useEffect(() => {
     if (!initialOpenId) return;
-    // Synchronous state set guarded by a stable prop; runs only when a new id arrives.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setOpenId(initialOpenId);
     setAutoPrompt(true);
     onConsumedInitialOpen?.();
   }, [initialOpenId, onConsumedInitialOpen]);
+
+  // Exactly the rows on screen, so the filters choose what the accountant gets.
+  const exportCsv = () => {
+    const csv = buildDocumentsCsv(
+      visible.map(({ doc, display }) => ({ doc, status: t(STATUS_META[display].labelKey) })),
+      ["number", "date", "client", "status", "currency", "net", "vat", "gross", "outstanding"].map((key) =>
+        t(`documents.csv.${key}`)
+      )
+    );
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `documents_${appToday()}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   // ── Detail view (inline) ──────────────────────────────────────────────────
   if (openId) {
@@ -177,7 +200,7 @@ export default function DocumentsTab({
   }
 
   // ── Empty ─────────────────────────────────────────────────────────────────
-  if (docs.length === 0) {
+  if (docs.length === 0 && !clientId) {
     return (
       <div className="flex flex-col items-center justify-center gap-2 p-10 text-center">
         <p className="text-lg font-medium text-foreground">{t("documents.emptyTitle")}</p>
@@ -193,7 +216,20 @@ export default function DocumentsTab({
   // ── Success ───────────────────────────────────────────────────────────────
   return (
     <div className="space-y-4">
-      <div className="sm:max-w-xs">
+      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end">
+        <div className="sm:w-64">
+          <Label htmlFor="documents-client-filter">{t("documents.clientFilterLabel")}</Label>
+          <SimpleSelect
+            id="documents-client-filter"
+            value={clientId}
+            onChange={(id) => onClientChange?.(id)}
+            options={[
+              { value: "", label: t("filters.allClients") },
+              ...clients.map((client) => ({ value: client.id, label: client.name })),
+            ]}
+          />
+        </div>
+        <div className="sm:w-64">
         <Label htmlFor="documents-status-filter">{t("documents.filterLabel")}</Label>
         <SimpleSelect
           id="documents-status-filter"
@@ -201,18 +237,31 @@ export default function DocumentsTab({
           onChange={(value) => setFilter(value as ChargeDocFilter)}
           options={FILTER_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))}
         />
-        {visible.length !== docs.length && (
-          <p className="mt-2 text-xs text-muted-foreground">
-            <bdi>{t("documents.showingCount", { shown: visible.length, total: docs.length })}</bdi>
-          </p>
-        )}
+        </div>
+        <Button variant="outline" onClick={exportCsv} disabled={visible.length === 0}>
+          <Download className="h-4 w-4" aria-hidden="true" />
+          {t("documents.exportCsv")}
+        </Button>
       </div>
+      {visible.length !== docs.length && (
+        <p className="text-xs text-muted-foreground">
+          <bdi>{t("documents.showingCount", { shown: visible.length, total: docs.length })}</bdi>
+        </p>
+      )}
 
       {visible.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-2 p-10 text-center">
-          <p className="text-lg font-medium text-foreground">{t("documents.noMatchTitle")}</p>
+          <p className="text-lg font-medium text-foreground">{t(docs.length === 0 ? "documents.noClientDocsTitle" : "documents.noMatchTitle")}</p>
           <p className="text-sm text-muted-foreground">{t("documents.noMatchBody")}</p>
-          <Button variant="outline" onClick={() => setFilter("all")} className="mt-2 min-h-[44px]">
+          <Button
+            variant="outline"
+            onClick={() => {
+              setFilter("all");
+              // Nothing at all for this client: only clearing the client helps.
+              if (docs.length === 0) onClientChange?.("");
+            }}
+            className="mt-2 min-h-[44px]"
+          >
             {t("documents.showAll")}
           </Button>
         </div>

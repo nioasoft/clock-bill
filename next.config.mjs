@@ -43,6 +43,9 @@ const securityHeaders = [
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Load exceljs with plain Node require. Bundled, its zip reader's optional
+  // `require("@aws-sdk/client-s3")` (never used here) fails the build.
+  serverExternalPackages: ["exceljs"],
   // Dev server configuration
   devIndicators: false,
   // Performance optimizations

@@ -18,19 +18,14 @@ import { SimpleSelect } from "@/components/ui/simple-select";
 import { Button } from "@/components/ui/button";
 import { resolveDocumentLocale } from "@/lib/document-language";
 import { showSuccessToast } from "@/lib/toast";
+import { currencySelectOptions } from "@/lib/currencies-list";
+import { useQueryClient } from "@tanstack/react-query";
+import { clientsQueryKey } from "@/hooks/use-clients";
 import {
   ClientWorkspace,
   type ClientWorkspaceData,
   type ClientWorkspaceTab,
 } from "@/components/clients/client-workspace";
-
-const CURRENCIES = [
-  { value: "ILS", label: "₪ ILS" },
-  { value: "USD", label: "$ USD" },
-  { value: "USDT", label: "₮ USDT" },
-  { value: "BTC", label: "₿ BTC" },
-  { value: "ETH", label: "Ξ ETH" },
-] as const;
 
 interface Client {
   id: string;
@@ -72,6 +67,7 @@ function clientToFormData(client: Client) {
     overageRate: client.overageRate?.toString() || "",
     notes: client.notes || "",
     rates: (client.rates ?? []).map((r) => ({
+      id: r.id,
       kind: r.kind,
       name: r.name,
       rate: r.rate,
@@ -91,6 +87,7 @@ export default function ClientDetailsPage() {
   const tRounding = useTranslations("Rounding");
   const router = useRouter();
   const params = useParams();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const clientId = params.id as string;
   const requestedTab = searchParams.get("tab");
@@ -267,6 +264,8 @@ export default function ClientDetailsPage() {
       if (data.success) {
         setClient(data.client);
         setFormData(clientToFormData(data.client));
+        // Pickers elsewhere read the client's name and currency from the cache.
+        void queryClient.invalidateQueries({ queryKey: clientsQueryKey });
         setShowEditForm(false);
         showSuccessToast(t("workspace.saved"));
       } else {
@@ -292,6 +291,7 @@ export default function ClientDetailsPage() {
       const data = await response.json();
 
       if (data.success) {
+        void queryClient.invalidateQueries({ queryKey: clientsQueryKey });
         router.push("/clients");
       } else {
         setFormError(data.error_code ? messageForError(data, tRoot) : t("errorDeleteClient"));
@@ -469,7 +469,7 @@ export default function ClientDetailsPage() {
                       value={formData.currency}
                       onChange={(v) => setFormData({ ...formData, currency: v })}
                       disabled={submitting}
-                      options={CURRENCIES.map((c) => ({ value: c.value, label: c.label }))}
+                      options={currencySelectOptions()}
                     />
                     <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
                       {t("currencyPolicyHint")}

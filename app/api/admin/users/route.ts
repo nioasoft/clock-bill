@@ -5,7 +5,7 @@ const logger = createLogger("api:admin:users");
  * Returns paginated user list with search
  */
 import { NextRequest, NextResponse } from "next/server";
-import { query } from "@/lib/db";
+import { adminQuery } from "@/lib/db";
 import { getAdminUser } from "@/lib/admin";
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
@@ -29,7 +29,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       whereClause = `WHERE u.email ILIKE $1 OR COALESCE(up.business_name, '') ILIKE $1`;
     }
 
-    const countResult = await query<{ count: string }>(
+    const countResult = await adminQuery<{ count: string }>(
       `SELECT COUNT(*) as count
        FROM "user" u
        LEFT JOIN user_profiles up ON u.id = up.user_id
@@ -39,7 +39,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     const totalCount = parseInt(countResult.rows[0].count);
 
-    const usersResult = await query<{
+    const usersResult = await adminQuery<{
       id: string;
       email: string;
       role: string;

@@ -13,6 +13,8 @@ import { showSuccessToast, showErrorToast } from "@/lib/toast";
 import { messageForError } from "@/lib/api-error";
 import { fieldClass } from "@/lib/form-styles";
 import { CURRENCY_SYMBOLS, formatCurrency } from "@/lib/currency";
+import { currencySelectOptions } from "@/lib/currencies-list";
+import { applyProfileDefaults, seedRates } from "./new-client-seed";
 import { ClientRatesEditor } from "@/components/client-rates-editor";
 import { ROUNDING_MODES, type RoundingMode } from "@/lib/rounding";
 import { getProfession } from "@/lib/professions";
@@ -68,22 +70,6 @@ interface Client {
   settlementBillingDay: number | null;
 }
 
-/**
- * One brand-new hourly rate row, preselected as default.
- * The seed name is passed in (translated) by the caller.
- */
-const seedRates = (name: string): ClientRateInput[] => [
-  { kind: "hourly", name, rate: 0, isDefault: true },
-];
-
-const CURRENCIES = [
-  { value: "ILS", label: "₪ ILS" },
-  { value: "USD", label: "$ USD" },
-  { value: "USDT", label: "₮ USDT" },
-  { value: "BTC", label: "₿ BTC" },
-  { value: "ETH", label: "Ξ ETH" },
-] as const;
-
 export default function ClientsPage() {
   return (
     <Suspense>
@@ -129,6 +115,7 @@ function ClientsPageContent() {
   // One-shot per create session — mirrors retainerTouched so the prefill never
   // re-appends after the user removes/edits rows.
   const [starterSeeded, setStarterSeeded] = useState(false);
+  const [profileSeeded, setProfileSeeded] = useState(false);
   const [formData, setFormData] = useState({
     name: "",
     contactName: "",
@@ -196,6 +183,13 @@ function ClientsPageContent() {
   useEffect(() => {
     if (profile) setProfessionId(profile.profession ?? null);
   }, [profile]);
+
+  // Create-mode default: the user's own rate and currency, once per session.
+  useEffect(() => {
+    if (!showForm || editingClient !== null || profileSeeded || !profile) return;
+    setFormData((prev) => applyProfileDefaults(prev, profile));
+    setProfileSeeded(true);
+  }, [showForm, editingClient, profileSeeded, profile]);
 
   // Create-mode default: once the profession resolves, prefill the retainer
   // toggle ON if it's suggested — but only while the create form is open, the
@@ -462,6 +456,7 @@ function ClientsPageContent() {
       const data = await res.json();
       if (data.success) {
         const loaded: ClientRateInput[] = (data.rates as ClientRate[]).map((r) => ({
+          id: r.id,
           kind: r.kind,
           name: r.name,
           rate: r.rate,
@@ -508,6 +503,20 @@ function ClientsPageContent() {
       settlementBillingDay: null,
     });
     setShowForm(false);
+  };
+
+  const openCreateForm = () => {
+    setCreateStep(1);
+    setEditingClient(null);
+    setRetainerTouched(false);
+    setStarterSeeded(false);
+    setProfileSeeded(false);
+    setFormData((prev) => ({
+      ...prev,
+      isRetainer: suggestsRetainer,
+      rates: seedRates(t("seedRateName")),
+    }));
+    setShowForm(true);
   };
 
   const handleDelete = async (client: Client) => {
@@ -636,18 +645,7 @@ function ClientsPageContent() {
                 handleCancelEdit();
                 return;
               }
-              if (!showForm) {
-                setCreateStep(1);
-                setEditingClient(null);
-                setRetainerTouched(false);
-                setStarterSeeded(false);
-                setFormData((prev) => ({
-                  ...prev,
-                  isRetainer: suggestsRetainer,
-                  rates: seedRates(t("seedRateName")),
-                }));
-              }
-              setShowForm(true);
+              openCreateForm();
             }}
             disabled={!showForm && atClientLimit}
           >
@@ -829,7 +827,7 @@ function ClientsPageContent() {
                       value={formData.currency}
                       onChange={(v) => setFormData({ ...formData, currency: v })}
                       disabled={submitting}
-                      options={CURRENCIES.map((c) => ({ value: c.value, label: c.label }))}
+                      options={currencySelectOptions()}
                     />
                     <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
                       {t("currencyPolicyHint")}
@@ -1177,7 +1175,7 @@ function ClientsPageContent() {
               message={t("emptyTitle")}
               description={t("emptyDescription")}
               actionLabel={t("emptyAction")}
-              onAction={() => setShowForm(true)}
+              onAction={openCreateForm}
             />
           ) : filteredClients.length === 0 ? (
             <div className="p-10 text-center">

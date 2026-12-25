@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { isShortcutBlockedTarget, matchesShortcut } from "@/hooks/shortcut-match";
 
 interface KeyboardShortcutOptions {
   /**
@@ -74,48 +75,13 @@ export function useKeyboardShortcut({
     if (disabled) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!event.key || !key) return;
-
-      // Skip single-key shortcuts (no modifiers) when user is typing in a form field
+      // Plain-letter shortcuts stay quiet while typing or inside a dialog/select.
       const hasModifier = metaKey || ctrlKey || shiftKey || altKey;
-      if (!hasModifier) {
-        const target = event.target as HTMLElement;
-        const tagName = target.tagName;
-        if (
-          tagName === "INPUT" ||
-          tagName === "TEXTAREA" ||
-          tagName === "SELECT" ||
-          target.isContentEditable
-        ) {
-          return;
-        }
-      }
+      if (!hasModifier && isShortcutBlockedTarget(event.target as HTMLElement | null)) return;
+      if (!matchesShortcut(event, { key, metaKey, ctrlKey, shiftKey, altKey })) return;
 
-      // Check if the key matches
-      const keyMatches = event.key.toLowerCase() === key.toLowerCase();
-
-      // Check modifiers
-      const shiftMatches = event.shiftKey === shiftKey;
-      const altMatches = event.altKey === altKey;
-
-      // Handle Cmd on macOS and Ctrl on Windows/Linux as equivalent
-      const isModKey = metaKey || ctrlKey;
-      const modKeyMatches = isModKey ? (event.metaKey || event.ctrlKey) : !event.metaKey && !event.ctrlKey;
-
-      // Only trigger if all conditions match
-      if (
-        keyMatches &&
-        modKeyMatches &&
-        shiftMatches &&
-        altMatches &&
-        !event.repeat // Prevent repeated firing when holding key
-      ) {
-        if (preventDefault) {
-          event.preventDefault();
-        }
-
-        callbackRef.current();
-      }
+      if (preventDefault) event.preventDefault();
+      callbackRef.current();
     };
 
     // Add event listener to window

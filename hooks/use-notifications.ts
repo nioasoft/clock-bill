@@ -5,6 +5,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { useProfile } from "@/hooks/use-profile";
+import { ensurePushSubscription } from "@/lib/push-client";
 import {
   checkNotificationPermission,
   requestNotificationPermission,
@@ -137,6 +138,8 @@ export function useNotifications() {
   // local copy for the current session.)
   useEffect(() => {
     if (!profile) return;
+    // Logout drops the browser's subscription; restore it for alerts left on.
+    if ((profile.longTimerEnabled ?? true) || profile.dailyReminderEnabled) ensurePushSubscription();
     // queueMicrotask keeps setState out of the synchronous effect body
     // (react-hooks/set-state-in-effect).
     queueMicrotask(() =>

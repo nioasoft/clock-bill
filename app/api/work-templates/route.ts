@@ -60,6 +60,15 @@ export async function POST(request: NextRequest) {
     if (!ownership.rows[0]?.valid) {
       return NextResponse.json({ success: false, error_code: "NOT_FOUND" }, { status: 404 });
     }
+    // Only keep a rate reference that is really this client's: the FK alone
+    // accepts another user's rate id, and rejects the form's "one-off" marker.
+    const ownedRate = input.rateId
+      ? await query<{ id: string }>(
+          `SELECT id FROM client_rates WHERE id = $1 AND client_id = $2 AND user_id = $3`,
+          [input.rateId, input.clientId, user.id]
+        )
+      : null;
+    const rateId = ownedRate?.rows[0]?.id ?? null;
     const id = randomUUID();
     const result = await query(
       `INSERT INTO work_templates
@@ -67,7 +76,7 @@ export async function POST(request: NextRequest) {
          billing_kind, duration, quantity, rate, rate_label, unit, is_billable, discount_percent)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
        RETURNING id, title`,
-      [id, user.id, input.clientId, input.projectId, input.rateId ?? null, input.title,
+      [id, user.id, input.clientId, input.projectId, rateId, input.title,
        input.description, input.notes ?? null, input.billingKind, input.duration ?? null,
        input.quantity ?? null, input.rate ?? null, input.rateLabel ?? null, input.unit ?? null,
        input.isBillable, input.discountPercent ?? null]

@@ -16,7 +16,7 @@ export default async function AdminLayout({
   params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
-  const admin = await getAdminUser();
+  const admin = await getAdminUser().catch(() => null);
   if (!admin) {
     redirect(getPathname({ href: "/dashboard", locale }));
   }

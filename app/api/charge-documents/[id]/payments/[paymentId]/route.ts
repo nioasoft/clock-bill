@@ -46,16 +46,19 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
         `UPDATE charge_document_payments
             SET amount  = COALESCE($1, amount),
                 paid_at = COALESCE($2, paid_at),
-                method  = $3,
-                note    = $4,
+                method  = CASE WHEN $8 THEN $3 ELSE method END,
+                note    = CASE WHEN $9 THEN $4 ELSE note END,
                 updated_at = NOW()
           WHERE id = $5 AND document_id = $6 AND user_id = $7`,
         [
           amount ?? null,
           paidAt ?? null,
-          method === undefined ? null : method,
-          note === undefined ? null : note,
+          method ?? null,
+          note ?? null,
           paymentId, id, user.id,
+          // Omitted = keep; explicit null = clear.
+          method !== undefined,
+          note !== undefined,
         ]
       );
       await recomputeChargeStatus(client, id, user.id);

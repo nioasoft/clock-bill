@@ -202,7 +202,7 @@ export async function PUT(
       }
 
       const { getLockedClientIds } = await import("@/lib/plan-guard");
-      if ((await getLockedClientIds(user.id)).has(currentResult.rows[0].client_id)) {
+      if ((await getLockedClientIds(user.id, client)).has(currentResult.rows[0].client_id)) {
         return { planLocked: true as const };
       }
 
@@ -383,27 +383,43 @@ export async function DELETE(
       );
     }
 
-    const { query } = await import("@/lib/db");
+    const { withTransaction } = await import("@/lib/db");
     const { id: projectId } = await params;
 
-    // Verify project exists and belongs to user before deleting
-    const checkResult = await query<{ exists: boolean }>(
-      `SELECT EXISTS(SELECT 1 FROM projects WHERE id = $1 AND user_id = $2) as exists`,
-      [projectId, user.id]
-    );
+    // Deleting a project cascades to its time entries. Entries inside a charge
+    // document are the record behind it, so such a project can only be archived.
+    // Locking the entries keeps a document from claiming one while we delete.
+    const outcome = await withTransaction(async (client) => {
+      const owned = await client.query(
+        `SELECT id FROM projects WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+        [projectId, user.id]
+      );
+      if (owned.rowCount === 0) return "not_found" as const;
+      const entries = await client.query<{ charge_document_id: string | null }>(
+        `SELECT charge_document_id FROM time_entries WHERE project_id = $1 AND user_id = $2 FOR UPDATE`,
+        [projectId, user.id]
+      );
+      if (entries.rows.some((e) => e.charge_document_id)) return "billed" as const;
+      await client.query(`DELETE FROM projects WHERE id = $1 AND user_id = $2`, [projectId, user.id]);
+      return "deleted" as const;
+    });
 
-    if (!checkResult.rows[0].exists) {
+    if (outcome === "not_found") {
       return NextResponse.json(
         { success: false, error_code: "PROJECT_NOT_FOUND", message: "הפרויקט לא נמצא" },
         { status: 404 }
       );
     }
-
-    // Hard delete - remove the project
-    await query(
-      `DELETE FROM projects WHERE id = $1 AND user_id = $2`,
-      [projectId, user.id]
-    );
+    if (outcome === "billed") {
+      return NextResponse.json(
+        {
+          success: false,
+          error_code: "PROJECT_HAS_BILLED_ENTRIES",
+          message: "לא ניתן למחוק פרויקט עם רשומות שחויבו. אפשר לסמן אותו כהושלם.",
+        },
+        { status: 409 }
+      );
+    }
 
     return NextResponse.json({
       success: true,

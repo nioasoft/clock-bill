@@ -17,7 +17,8 @@ export default async function Home({
   // Redirect authenticated users straight to the dashboard. Reads the real
   // Better Auth session (the old code checked an obsolete "session" cookie that
   // no longer exists, so logged-in users wrongly saw the marketing landing).
-  const user = await getUser();
+  // An outage must not take the landing page down with it.
+  const user = await getUser().catch(() => null);
 
   if (user) {
     // Locale-aware redirect preserves the /en prefix for English users.

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getUser } from "@/lib/auth";
 import { parseBody } from "@/lib/api-validation";
 import { clientRatesSchema } from "@/lib/schemas/rates";
+import { saveClientRates } from "@/lib/client-rates-server";
 
 /** Body schema for updating a client. Mirrors the previously inline checks. */
 const updateClientSchema = z.object({
@@ -221,7 +222,7 @@ export async function PUT(
       if (ownsCheck.rows.length === 0) return { notFound: true as const };
 
       const { getLockedClientIds } = await import("@/lib/plan-guard");
-      if ((await getLockedClientIds(user.id)).has(clientId)) return { planLocked: true as const };
+      if ((await getLockedClientIds(user.id, db)).has(clientId)) return { planLocked: true as const };
 
       // document_language and vat_mode use direct assignment (NOT COALESCE): an
       // explicit null clears them back to Auto / inherit. Callers (the client edit
@@ -230,7 +231,7 @@ export async function PUT(
         `UPDATE clients
          SET name = $1, contact_name = $2, email = $3, phone = $4, address = $5, default_rate = COALESCE($6, default_rate),
              currency = $7, is_retainer = $8, retainer_hours = $9, retainer_monthly_fee = $10, overage_rate = $11,
-             notes = $12, billing_rounding = COALESCE($13, billing_rounding), document_language = $14, vat_mode = $15,
+             notes = $12, billing_rounding = CASE WHEN $19 THEN $13 ELSE billing_rounding END, document_language = $14, vat_mode = $15,
              settlement_billing_day = $16
          WHERE id = $17 AND user_id = $18
          RETURNING id, name, contact_name, email, phone, address, default_rate,
@@ -255,6 +256,8 @@ export async function PUT(
           settlementBillingDay ?? null,
           clientId,
           user.id,
+          // Omitted = keep; explicit null = back to the profile default.
+          billingRounding !== undefined,
         ]
       );
 
@@ -277,23 +280,7 @@ export async function PUT(
           }
         }
 
-        await db.query(`DELETE FROM client_rates WHERE client_id = $1 AND user_id = $2`, [clientId, user.id]);
-        if (ratesList.length > 0) {
-          // One multi-row INSERT via unnest over parallel arrays — preserves the
-          // exact per-rate field mapping of the old per-row INSERT.
-          const kinds = ratesList.map((r) => r.kind);
-          const names = ratesList.map((r) => r.name.trim());
-          const rateValues = ratesList.map((r) => r.rate);
-          const isDefaults = ratesList.map((r) => (r.kind === "hourly" ? r.isDefault : false));
-          const units = ratesList.map((r) => (r.kind === "item" ? r.unit ?? null : null));
-          const projectIds = ratesList.map((r) => r.projectId ?? null);
-          await db.query(
-            `INSERT INTO client_rates (id, user_id, client_id, kind, name, rate, is_default, unit, project_id)
-             SELECT gen_random_uuid()::text, $1, $2, k, n, rt, d, u, p
-             FROM unnest($3::text[], $4::text[], $5::numeric[], $6::boolean[], $7::text[], $8::text[]) AS t(k, n, rt, d, u, p)`,
-            [user.id, clientId, kinds, names, rateValues, isDefaults, units, projectIds]
-          );
-        }
+        await saveClientRates(db, user.id, clientId, ratesList);
       }
 
       // Re-read rates inside the same transaction (reuses the one connection).

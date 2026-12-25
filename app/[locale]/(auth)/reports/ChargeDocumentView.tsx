@@ -22,9 +22,12 @@ import {
 } from "@/components/ui/dialog";
 import { printPdfContent, type PdfTemplate, type OnColorText } from "./printStyles";
 import { PdfChargeDocument } from "./PdfChargeDocument";
+import { DiscountEditor } from "./DiscountEditor";
+import { DocumentShareActions } from "./DocumentShareActions";
+import { mergeDraft } from "./numberInput";
+import { useApiErrorMessage } from "./useApiErrorMessage";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { SimpleSelect } from "@/components/ui/simple-select";
 
 interface DocumentLine {
   id: string;
@@ -148,6 +151,7 @@ export default function ChargeDocumentView({
   autoPromptPdf = false,
 }: ChargeDocumentViewProps) {
   const t = useTranslations("Reports");
+  const apiError = useApiErrorMessage();
   const locale = useLocale();
   const [state, setState] = useState<LoadState>("loading");
   const [doc, setDoc] = useState<ChargeDocument | null>(null);
@@ -171,6 +175,8 @@ export default function ChargeDocumentView({
 
   // Document-level notes draft (only editable while pending).
   const [notesDraft, setNotesDraft] = useState("");
+  // Last notes known to be saved; a refetch must not overwrite newer typing.
+  const savedNotes = useRef("");
   const [savingNotes, setSavingNotes] = useState(false);
 
   // Summary-block grouping (only editable while pending; persisted on the doc).
@@ -200,6 +206,8 @@ export default function ChargeDocumentView({
   const [sending, setSending] = useState(false);
   const [sendConfirmOpen, setSendConfirmOpen] = useState(false);
   const [noEmailNotice, setNoEmailNotice] = useState(false);
+  // Evaluated when the document loads (the clock is not readable during render).
+  const [publicLinkIsActive, setPublicLinkIsActive] = useState(false);
 
   // Post-issue PDF prompt: show a one-time "create PDF now?" dialog after the
   // document first loads. The ref guards against re-showing on later refetches.
@@ -226,7 +234,14 @@ export default function ChargeDocumentView({
         const document = json.data.document as ChargeDocument;
         setDoc(document);
         setLines(json.data.lines as DocumentLine[]);
-        setNotesDraft(document.notes ?? "");
+        const previousNotes = savedNotes.current;
+        const freshNotes = document.notes ?? "";
+        savedNotes.current = freshNotes;
+        setNotesDraft((draft) => mergeDraft(draft, previousNotes, freshNotes));
+        setPublicLinkIsActive(
+          Boolean(document.public_token_expires_at) &&
+            new Date(document.public_token_expires_at as string).getTime() > Date.now()
+        );
         setState("ready");
         // Offer a PDF export once, right after a freshly-issued doc loads.
         if (autoPromptPdf && !pdfPrompted.current) {
@@ -271,28 +286,37 @@ export default function ChargeDocumentView({
 
   const patchDocument = useCallback(
     async (body: Record<string, unknown>): Promise<boolean> => {
-      const res = await fetch(`/api/charge-documents/${documentId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        showErrorToast(json.message || t("doc.updateError"));
+      try {
+        const res = await fetch(`/api/charge-documents/${documentId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          showErrorToast(apiError(json, t("doc.updateError")));
+          return false;
+        }
+      } catch {
+        // Offline or a non-JSON answer: callers only need to know it failed.
+        showErrorToast(t("doc.updateError"));
         return false;
       }
       refetch();
       onChanged?.();
       return true;
     },
-    [documentId, refetch, onChanged, t]
+    [documentId, refetch, onChanged, apiError, t]
   );
 
   const handleSaveNotes = useCallback(async (): Promise<void> => {
     if (!canEditDoc) return;
     setSavingNotes(true);
     const ok = await patchDocument({ notes: notesDraft });
-    if (ok) showSuccessToast(t("doc.notesSaved"));
+    if (ok) {
+      savedNotes.current = notesDraft;
+      showSuccessToast(t("doc.notesSaved"));
+    }
     setSavingNotes(false);
   }, [canEditDoc, notesDraft, patchDocument, t]);
 
@@ -379,7 +403,7 @@ export default function ChargeDocumentView({
         });
         const json = await res.json();
         if (!res.ok || !json.success) {
-          showErrorToast(json.message || t("doc.actionFailed"));
+          showErrorToast(apiError(json, t("doc.actionFailed")));
           return;
         }
         showSuccessToast(successMessage);
@@ -396,7 +420,7 @@ export default function ChargeDocumentView({
         setActionBusy(false);
       }
     },
-    [documentId, refetch, onChanged, onClose, t]
+    [documentId, refetch, onChanged, onClose, apiError, t]
   );
 
   const handleDelete = useCallback(async (): Promise<void> => {
@@ -405,7 +429,7 @@ export default function ChargeDocumentView({
       const res = await fetch(`/api/charge-documents/${documentId}`, { method: "DELETE" });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        showErrorToast(json.message || t("doc.deleteFailed"));
+        showErrorToast(apiError(json, t("doc.deleteFailed")));
         return;
       }
       showSuccessToast(t("doc.deleted"));
@@ -416,7 +440,7 @@ export default function ChargeDocumentView({
     } finally {
       setActionBusy(false);
     }
-  }, [documentId, onChanged, onClose, t]);
+  }, [documentId, onChanged, onClose, apiError, t]);
 
   const handleSend = useCallback(async (): Promise<void> => {
     setSending(true);
@@ -428,7 +452,7 @@ export default function ChargeDocumentView({
         if (json.error_code === "CLIENT_HAS_NO_EMAIL") {
           setNoEmailNotice(true);
         } else {
-          showErrorToast(json.message || t("doc.sendError"));
+          showErrorToast(apiError(json, t("doc.sendError")));
         }
         return;
       }
@@ -442,7 +466,7 @@ export default function ChargeDocumentView({
     } finally {
       setSending(false);
     }
-  }, [documentId, t, refetch]);
+  }, [documentId, apiError, t, refetch]);
 
   const handleRevokePublicLink = useCallback(async (): Promise<void> => {
     try {
@@ -451,7 +475,7 @@ export default function ChargeDocumentView({
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        showErrorToast(json.message || t("doc.revokeLinkError"));
+        showErrorToast(apiError(json, t("doc.revokeLinkError")));
         return;
       }
       showSuccessToast(t("doc.revokeLinkSuccess"));
@@ -459,7 +483,7 @@ export default function ChargeDocumentView({
     } catch {
       showErrorToast(t("doc.revokeLinkError"));
     }
-  }, [documentId, refetch, t]);
+  }, [documentId, refetch, apiError, t]);
 
   const runConfirm = useCallback(async (): Promise<void> => {
     if (!confirm) return;
@@ -527,11 +551,6 @@ export default function ChargeDocumentView({
   const publicLinkExpiresAt = doc.public_token_expires_at
     ? new Date(doc.public_token_expires_at)
     : null;
-  const publicLinkIsActive = Boolean(
-    publicLinkExpiresAt &&
-      Number.isFinite(publicLinkExpiresAt.getTime()) &&
-      publicLinkExpiresAt.getTime() > Date.now()
-  );
 
   // Full money breakdown: net subtotal → discount → discounted net → VAT → gross.
   const money = documentMoney({
@@ -701,7 +720,7 @@ export default function ChargeDocumentView({
                 <tr key={line.id} className="border-b border-border last:border-b-0 align-top">
                   <td className="px-3 py-3 text-muted-foreground whitespace-nowrap">
                     {line.date
-                      ? formatDate(line.date)
+                      ? formatDate(line.date, undefined, locale)
                       : line.period_month
                         ? line.period_month.split("-").reverse().join("/")
                         : "—"}
@@ -895,15 +914,17 @@ export default function ChargeDocumentView({
         )}
       </div>
 
-      {/* ── Sent status ── */}
-      {doc.last_sent_at && (
+      {/* ── Sent / public-link status (a link can exist without an email) ── */}
+      {(doc.last_sent_at || publicLinkIsActive) && (
         <div className="space-y-2 rounded-[var(--radius)] border border-border bg-muted/30 px-3 py-2" role="status">
-          <p className="text-xs text-muted-foreground">
-            {t("doc.sentStatus", {
-              date: new Date(doc.last_sent_at).toLocaleDateString(locale === "he" ? "he-IL" : "en-US"),
-              email: doc.sent_to_email ?? "",
-            })}
-          </p>
+          {doc.last_sent_at && (
+            <p className="text-xs text-muted-foreground">
+              {t("doc.sentStatus", {
+                date: new Date(doc.last_sent_at).toLocaleDateString(locale === "he" ? "he-IL" : "en-US"),
+                email: doc.sent_to_email ?? "",
+              })}
+            </p>
+          )}
           {publicLinkIsActive && publicLinkExpiresAt ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-muted-foreground">
@@ -1024,39 +1045,11 @@ export default function ChargeDocumentView({
 
       {/* ── Discount editor (pending or partial documents) ── */}
       {canEditDiscount && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm text-muted-foreground">{t("doc.discountLabel")}</span>
-          <SimpleSelect
-            value={doc.discount_type ?? ""}
-            onChange={(value) => {
-              const type = value as "percent" | "amount" | "";
-              if (!type) void patchDocument({ discount: null });
-              else void patchDocument({ discount: { type, value: doc.discount_value ?? 0 } });
-            }}
-            aria-label={t("doc.discountType")}
-            options={[
-              { value: "", label: t("doc.discountNone") },
-              { value: "percent", label: t("doc.discountPercent") },
-              { value: "amount", label: t("doc.discountAmount") },
-            ]}
-          />
-          {doc.discount_type && (
-            <Input
-              inputMode="decimal"
-              defaultValue={doc.discount_value ?? 0}
-              aria-label={t("doc.discountValue")}
-              onBlur={(e) =>
-                void patchDocument({
-                  discount: {
-                    type: doc.discount_type as "percent" | "amount",
-                    value: Number(e.target.value) || 0,
-                  },
-                })
-              }
-              className="w-24"
-            />
-          )}
-        </div>
+        <DiscountEditor
+          type={doc.discount_type as "percent" | "amount" | null}
+          value={doc.discount_value}
+          onSave={(discount) => patchDocument({ discount })}
+        />
       )}
 
       {/* ── Actions ── */}
@@ -1076,10 +1069,19 @@ export default function ChargeDocumentView({
             className="min-h-[44px]"
             disabled={sending}
             aria-busy={sending}
-            onClick={() => setSendConfirmOpen(true)}
+            onClick={() => (doc.client_email ? setSendConfirmOpen(true) : setNoEmailNotice(true))}
           >
             {sending ? "…" : doc.last_sent_at ? t("doc.resend") : t("doc.sendToClient")}
           </Button>
+        )}
+
+        {!isCanceled && (
+          <DocumentShareActions
+            documentId={documentId}
+            docNumber={doc.doc_number}
+            language={effectiveDefault}
+            onLinkReady={refetch}
+          />
         )}
 
         {noEmailNotice && (

@@ -11,9 +11,15 @@ import { validateRequired, validateDateRange } from "@/lib/validation";
 import { useValidationMessage } from "@/lib/validation-messages";
 import { resolveRounding, ROUNDING_MODES, type RoundingMode } from "@/lib/rounding";
 import { messageForError } from "@/lib/api-error";
-import { useTranslations, useLocale } from "next-intl";
+import { useTranslations } from "next-intl";
 import { SimpleSelect } from "@/components/ui/simple-select";
 import { useProfile } from "@/hooks/use-profile";
+import { useQueryClient } from "@tanstack/react-query";
+import { projectsQueryKey } from "@/hooks/use-clients";
+import { useUserFormats } from "@/hooks/use-user-formats";
+import { LoadError } from "@/components/load-error";
+import { DeleteProjectConfirm } from "./delete-project-confirm";
+import { projectToForm, type ProjectForm } from "./project-form";
 import { Button } from "@/components/ui/button";
 
 interface Project {
@@ -41,13 +47,18 @@ export default function ProjectDetailsPage() {
   const tRoot = useTranslations();
   const tRounding = useTranslations("Rounding");
   const resolveValidation = useValidationMessage();
-  const intlLocale = useLocale() === "en" ? "en-US" : "he-IL";
+  const formats = useUserFormats();
+  const queryClient = useQueryClient();
+  // The timer and entry pickers read projects from the shared cache.
+  const refreshProjectLists = () => void queryClient.invalidateQueries({ queryKey: projectsQueryKey });
   const router = useRouter();
   const params = useParams();
   const projectId = params.id as string;
 
   const [project, setProject] = useState<Project | null>(null);
   const [projectLoading, setProjectLoading] = useState(true);
+  const [projectError, setProjectError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [projectStats, setProjectStats] = useState<{
     totalHours: number;
     entryCount: number;
@@ -55,6 +66,7 @@ export default function ProjectDetailsPage() {
   const [statsLoading, setStatsLoading] = useState(true);
   const [showEditForm, setShowEditForm] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteBlocked, setDeleteBlocked] = useState(false);
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   const [recentEntries, setRecentEntries] = useState<{
@@ -66,7 +78,7 @@ export default function ProjectDetailsPage() {
   const [entriesLoading, setEntriesLoading] = useState(true);
   const [profileRounding, setProfileRounding] = useState<string | null>(null);
 
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<ProjectForm>({
     name: "",
     status: "active",
     startDate: "",
@@ -75,7 +87,7 @@ export default function ProjectDetailsPage() {
     fixedMonthlyFee: "",
     fixedMonthlyStartDate: "",
     fixedMonthlyEndDate: "",
-    billingRounding: "" as "" | RoundingMode,
+    billingRounding: "",
     notes: "",
   });
   const [formError, setFormError] = useState("");
@@ -106,38 +118,30 @@ export default function ProjectDetailsPage() {
 
       try {
         setProjectLoading(true);
+        setProjectError(false);
         const response = await fetch(`/api/projects/${projectId}`);
         const data = await response.json();
 
         if (data.success && data.project) {
           setProject(data.project);
           // Initialize form data with project data
-          setFormData({
-            name: data.project.name,
-            status: data.project.status,
-            startDate: data.project.startDate || "",
-            endDate: data.project.endDate || "",
-            fixedMonthlyEnabled: data.project.fixedMonthlyEnabled ?? false,
-            fixedMonthlyFee: data.project.fixedMonthlyFee?.toString() || "",
-            fixedMonthlyStartDate: data.project.fixedMonthlyStartDate || "",
-            fixedMonthlyEndDate: data.project.fixedMonthlyEndDate || "",
-            billingRounding: (data.project.billingRounding ?? "") as "" | RoundingMode,
-            notes: data.project.notes || "",
-          });
-        } else {
+          setFormData(projectToForm(data.project));
+        } else if (response.status === 404) {
           // Project not found, redirect to projects list
           router.push("/projects");
+        } else {
+          setProjectError(true);
         }
       } catch (error) {
         console.error("Error fetching project:", error);
-        router.push("/projects");
+        setProjectError(true);
       } finally {
         setProjectLoading(false);
       }
     };
 
     fetchProject();
-  }, [projectId, router]);
+  }, [projectId, router, loadAttempt]);
 
   useEffect(() => {
     const fetchProjectStats = async () => {
@@ -169,7 +173,7 @@ export default function ProjectDetailsPage() {
       if (!projectId) return;
       try {
         setEntriesLoading(true);
-        const response = await fetch(`/api/entries?projectId=${projectId}`);
+        const response = await fetch(`/api/entries?projectId=${projectId}&limit=5`);
         const data = await response.json();
         if (data.success) {
           setRecentEntries((data.entries || []).slice(0, 5));
@@ -264,6 +268,8 @@ export default function ProjectDetailsPage() {
       if (data.success) {
         // Update the project in state
         setProject(data.project);
+        setFormData(projectToForm(data.project));
+        refreshProjectLists();
         setShowEditForm(false);
         setFieldErrors({});
       } else {
@@ -289,8 +295,13 @@ export default function ProjectDetailsPage() {
       const data = await response.json();
 
       if (data.success) {
+        refreshProjectLists();
         // Redirect to projects list
         router.push("/projects");
+      } else if (data.error_code === "PROJECT_HAS_BILLED_ENTRIES") {
+        // Keep the dialog open: it now offers archiving instead.
+        setDeleteBlocked(true);
+        setFormError(messageForError(data, tRoot));
       } else {
         setFormError(data.error_code ? messageForError(data, tRoot) : t("errors.deleteFailed"));
         setShowDeleteConfirm(false);
@@ -324,6 +335,7 @@ export default function ProjectDetailsPage() {
       const data = await response.json();
 
       if (data.success) {
+        refreshProjectLists();
         // Redirect to projects list
         router.push("/projects");
       } else {
@@ -361,6 +373,8 @@ export default function ProjectDetailsPage() {
       if (data.success) {
         // Update the project in state
         setProject(data.project);
+        setFormData(projectToForm(data.project));
+        refreshProjectLists();
       } else {
         setFormError(data.error_code ? messageForError(data, tRoot) : t("errors.restoreFailed"));
       }
@@ -443,6 +457,16 @@ export default function ProjectDetailsPage() {
     );
   }
 
+  if (projectError && !project) {
+    return (
+      <AppLayout>
+        <PageContainer>
+          <LoadError message={t("list.error")} onRetry={() => setLoadAttempt((n) => n + 1)} />
+        </PageContainer>
+      </AppLayout>
+    );
+  }
+
   if (!project) {
     return (
       <AppLayout>
@@ -489,36 +513,21 @@ export default function ProjectDetailsPage() {
         <div ref={actionsRef} className="scroll-mt-20" />
         {/* Delete Confirmation Dialog */}
         {showDeleteConfirm && (
-          <div className="mb-8 rounded-[var(--radius-card)] bg-card p-6 border border-destructive/30">
-            <h2 className="text-xl font-semibold text-destructive mb-4">{t("delete.title")}</h2>
-            <p className="text-muted-foreground mb-4">
-              {t("delete.body", { name: project.name })}
-            </p>
-            {formError && (
-              <div className="rounded-[var(--radius-card)] bg-destructive/10 p-4 text-sm text-destructive mb-4">
-                {formError}
-              </div>
-            )}
-            <div className="flex gap-2 justify-end">
-              <Button
-                onClick={() => {
-                  setShowDeleteConfirm(false);
-                  setFormError("");
-                }}
-                variant="outline"
-                disabled={submitting}
-              >
-                {t("cancel")}
-              </Button>
-              <Button
-                onClick={handleDelete}
-                disabled={submitting}
-                variant="destructive"
-              >
-                {submitting ? t("delete.deleting") : t("delete.confirm")}
-              </Button>
-            </div>
-          </div>
+          <DeleteProjectConfirm
+            name={project.name}
+            entryCount={projectStats?.entryCount ?? null}
+            blocked={deleteBlocked}
+            canArchive={project.status !== "archived"}
+            error={formError}
+            submitting={submitting}
+            onCancel={() => {
+              setShowDeleteConfirm(false);
+              setDeleteBlocked(false);
+              setFormError("");
+            }}
+            onDelete={handleDelete}
+            onArchive={handleArchive}
+          />
         )}
 
         {/* Archive Confirmation Dialog */}
@@ -784,18 +793,7 @@ export default function ProjectDetailsPage() {
                     setShowEditForm(false);
                     setFormError("");
                     // Reset form to current project data
-                    setFormData({
-                      name: project.name,
-                      status: project.status,
-                      startDate: project.startDate || "",
-                      endDate: project.endDate || "",
-                      fixedMonthlyEnabled: project.fixedMonthlyEnabled ?? false,
-                      fixedMonthlyFee: project.fixedMonthlyFee?.toString() || "",
-                      fixedMonthlyStartDate: project.fixedMonthlyStartDate || "",
-                      fixedMonthlyEndDate: project.fixedMonthlyEndDate || "",
-                      billingRounding: (project.billingRounding ?? "") as "" | RoundingMode,
-                      notes: project.notes || "",
-                    });
+                    setFormData(projectToForm(project));
                   }}
                   variant="outline"
                   disabled={submitting}
@@ -860,14 +858,14 @@ export default function ProjectDetailsPage() {
               <div className="flex items-center justify-between gap-4 sm:block">
                 <dt className="text-sm text-muted-foreground sm:mb-1">{t("details.startDate")}</dt>
                 <dd className="text-sm text-foreground tabular-nums">
-                  {project.startDate ? new Date(project.startDate).toLocaleDateString(intlLocale) : "-"}
+                  {project.startDate ? formats.date(project.startDate) : "-"}
                 </dd>
               </div>
 
               <div className="flex items-center justify-between gap-4 sm:block">
                 <dt className="text-sm text-muted-foreground sm:mb-1">{t("details.endDate")}</dt>
                 <dd className="text-sm text-foreground tabular-nums">
-                  {project.endDate ? new Date(project.endDate).toLocaleDateString(intlLocale) : "-"}
+                  {project.endDate ? formats.date(project.endDate) : "-"}
                 </dd>
               </div>
 
@@ -876,8 +874,8 @@ export default function ProjectDetailsPage() {
                 <dd className="text-sm text-foreground tabular-nums">
                   {(project.fixedMonthlyStartDate || project.fixedMonthlyEndDate)
                     ? t("details.validityRange", {
-                        from: project.fixedMonthlyStartDate ? new Date(project.fixedMonthlyStartDate).toLocaleDateString(intlLocale) : "-",
-                        to: project.fixedMonthlyEndDate ? new Date(project.fixedMonthlyEndDate).toLocaleDateString(intlLocale) : t("details.noEnd"),
+                        from: project.fixedMonthlyStartDate ? formats.date(project.fixedMonthlyStartDate) : "-",
+                        to: project.fixedMonthlyEndDate ? formats.date(project.fixedMonthlyEndDate) : t("details.noEnd"),
                       })
                     : t("details.unlimited")}
                 </dd>
@@ -938,7 +936,7 @@ export default function ProjectDetailsPage() {
                     <div>
                       <p className="text-sm font-medium text-foreground">{entry.description}</p>
                       <p className="text-xs text-muted-foreground">
-                        {new Date(entry.date).toLocaleDateString(intlLocale)}
+                        {formats.date(entry.date)}
                       </p>
                     </div>
                     <span className="font-mono text-sm tabular-nums text-foreground">

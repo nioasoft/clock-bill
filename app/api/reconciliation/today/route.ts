@@ -38,13 +38,13 @@ export async function GET(_request: NextRequest) {
           WHERE user_id = $1 AND start_time IS NOT NULL AND end_time IS NULL`,
         [user.id]
       ),
-      query<{ id: string; title: string; project_name: string }>(
-        `SELECT t.id, t.title, p.name AS project_name
+      query<{ id: string; title: string; project_name: string; project_id: string; client_id: string }>(
+        `SELECT t.id, t.title, p.name AS project_name, p.id AS project_id, p.client_id
            FROM tasks t
            JOIN projects p ON p.id = t.project_id AND p.user_id = $1
           WHERE t.user_id = $1
             AND t.status = 'done'
-            AND (t.updated_at AT TIME ZONE $3)::date = $2
+            AND (t.updated_at AT TIME ZONE 'UTC' AT TIME ZONE $3)::date = $2
             AND NOT EXISTS (
               SELECT 1 FROM time_entries te
                WHERE te.user_id = $1 AND te.task_id = t.id
@@ -66,6 +66,8 @@ export async function GET(_request: NextRequest) {
           id: row.id,
           title: row.title,
           projectName: row.project_name,
+          projectId: row.project_id,
+          clientId: row.client_id,
         })),
       },
     });

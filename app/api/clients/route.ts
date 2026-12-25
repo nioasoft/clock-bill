@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getUser } from "@/lib/auth";
 import { parseBody } from "@/lib/api-validation";
 import { clientRatesSchema } from "@/lib/schemas/rates";
+import { EFFECTIVE_RATE_SQL, PROFILE_JOIN_SQL } from "@/lib/entry-pricing";
 import { createLogger } from "@/lib/logger";
 import { summarizeClientMoney, type ClientMoneyDocument, type ClientMoneyEntry } from "@/lib/client-money-summary";
 
@@ -105,13 +106,14 @@ export async function GET(_request: NextRequest) {
       query<ClientMoneyEntry & Record<string, unknown>>(
         `SELECT c.id AS "clientId", te.id, te.description, te.notes,
                 te.billing_kind AS "billingKind", te.duration, te.quantity,
-                te.rate, te.rate_label AS "rateLabel", te.item_ref AS "itemRef", te.unit,
+                ${EFFECTIVE_RATE_SQL} AS "rate", te.rate_label AS "rateLabel", te.item_ref AS "itemRef", te.unit,
                 te.discount_percent AS "discountPercent",
                 p.billing_rounding AS "projectRounding",
                 c.billing_rounding AS "clientRounding"
            FROM time_entries te
            JOIN projects p ON p.id = te.project_id AND p.user_id = $1
            JOIN clients c ON c.id = p.client_id AND c.user_id = $1
+           ${PROFILE_JOIN_SQL}
           WHERE te.user_id = $1
             AND te.charge_document_id IS NULL
             AND te.is_billable = TRUE

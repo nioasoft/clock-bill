@@ -8,7 +8,7 @@ import { getUser } from "@/lib/auth";
 import { currencyForCountry } from "@/lib/geo-currency";
 
 export async function GET(request: Request): Promise<NextResponse> {
-  const user = await getUser();
+  const user = await getUser().catch(() => null);
   if (!user) {
     return NextResponse.json({ success: false, message: "לא מחובר" }, { status: 401 });
   }

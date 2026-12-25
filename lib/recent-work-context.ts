@@ -1,3 +1,5 @@
+import { pickDefaultHourlyRate, type ClientRate } from "@/lib/schemas/rates";
+
 const STORAGE_KEY = "clockbill.recent-work-context.v1";
 const MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
 
@@ -55,6 +57,13 @@ export function writeRecentWorkContext(
   } catch {
     // A storage quota/privacy-mode failure must never block work capture.
   }
+}
+
+/** Keep the current/remembered rate when the client still has it, else the default. */
+export function keepOrDefaultRateId(hourlyRates: ClientRate[], currentId: string): string {
+  return hourlyRates.some((rate) => rate.id === currentId)
+    ? currentId
+    : pickDefaultHourlyRate(hourlyRates)?.id ?? "";
 }
 
 export { STORAGE_KEY as RECENT_WORK_CONTEXT_STORAGE_KEY };

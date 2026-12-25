@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
 import { documentMoney, outstanding, type DiscountType } from "@/lib/charge-documents";
 import { formatCurrency } from "@/lib/currency";
+import { addMoney } from "@/lib/money";
 
 /**
  * GET /api/charge-documents/outstanding
@@ -44,7 +45,7 @@ export async function GET(_request: NextRequest) {
       const open = outstanding(gross, Number(r.paid_sum));
       if (open <= 0) continue;
       const cur = r.currency || "ILS";
-      byCurrency.set(cur, (byCurrency.get(cur) ?? 0) + open);
+      byCurrency.set(cur, addMoney(byCurrency.get(cur) ?? 0, open));
     }
 
     const totals = [...byCurrency.entries()].map(([currency, amount]) => ({

@@ -7,7 +7,12 @@
     "loading": "טוען...",
     "skipToMain": "דלג לתוכן ראשי",
     "close": "סגור",
-    "accessibilityStatement": "הצהרת נגישות"
+    "accessibilityStatement": "הצהרת נגישות",
+    "previousMonth": "החודש הקודם",
+    "nextMonth": "החודש הבא",
+    "chooseMonth": "בחר חודש",
+    "retry": "נסה שוב",
+    "sessionError": "לא הצלחנו לטעון את החשבון. בדוק את החיבור ונסה שוב."
   },
   "Meta": {
     "title": "ClockBill | כל העבודה נרשמת, כל הכסף נשאר בתמונה",
@@ -455,7 +460,16 @@
       "delete": "שגיאה במחיקת הרשומה"
     },
     "list": {
-      "loading": "טוען רישומי זמן..."
+      "loading": "טוען רישומי זמן...",
+      "error": "לא הצלחנו לטעון את הרשומות.",
+      "refreshError": "השינוי נשמר, אבל רענון הרשימה נכשל. רענן את הדף.",
+      "showing": "מוצגות {shown} מתוך {total} רשומות",
+      "loadMore": "טען עוד",
+      "loadingMore": "טוען...",
+      "loadMoreError": "טעינת הרשומות הנוספות נכשלה. נסה שוב.",
+      "totalsLabel": "סיכום לפי הסינון",
+      "totalHours": "שעות",
+      "totalAmount": "סכום"
     },
     "empty": {
       "message": "אין רישומי זמן עדיין",
@@ -485,7 +499,8 @@
       "pendingBillingBadge": "ממתין לחיוב",
       "restoreWriteOff": "שחזר לחיוב",
       "restoreWriteOffSuccess": "הרשומה הוחזרה לרשימת החיוב",
-      "restoreWriteOffError": "השחזור נכשל — נסה שוב"
+      "restoreWriteOffError": "השחזור נכשל — נסה שוב",
+      "continue": "המשך עבודה: הפעל טיימר עם אותם פרטים"
     },
     "deleteDialog": {
       "title": "מחק רישום זמן",
@@ -983,7 +998,9 @@
       "title": "מחיקת פרויקט",
       "body": "האם למחוק את הפרויקט \"{name}\"? פעולה זו אינה הפיכה.",
       "deleting": "מוחק...",
-      "confirm": "מחק פרויקט"
+      "confirm": "מחק פרויקט",
+      "entryCount": "{count, plural, =0 {אין רשומות זמן בפרויקט.} one {רשומת זמן אחת תימחק יחד עם הפרויקט.} other {# רשומות זמן יימחקו יחד עם הפרויקט.}}",
+      "archiveInstead": "העבר לארכיון במקום"
     },
     "archive": {
       "title": "ארכוב פרויקט",
@@ -1036,6 +1053,9 @@
       "archiveFailed": "שגיאה בארכוב הפרויקט",
       "restoreFailed": "שגיאה בשחזור הפרויקט",
       "duplicateFailed": "שגיאה בשכפול הפרויקט"
+    },
+    "list": {
+      "error": "לא הצלחנו לטעון את הפרויקטים."
     }
   },
   "Settings": {
@@ -1312,7 +1332,8 @@
       "exportButton": "יצוא הנתונים שלי",
       "exporting": "מייצא...",
       "exportError": "ייצוא הנתונים נכשל. נסה שוב."
-    }
+    },
+    "loadError": "לא הצלחנו לטעון את ההגדרות. השמירה מושבתת עד שהן ייטענו."
   },
   "Auth": {
     "serverErrors": {
@@ -1667,7 +1688,28 @@
         "newTask": "צור משימה",
         "newClient": "צור לקוח",
         "openBilling": "פתח התחשבנות"
-      }
+      },
+      "error": "החיפוש נכשל",
+      "errorHint": "בדוק את החיבור ונסה שוב"
+    },
+    "toasts": {
+      "projectRequired": "נא לבחור פרויקט",
+      "started": "הטיימר הופעל בהצלחה",
+      "startError": "שגיאה בהתחלת הטיימר",
+      "stopped": "הטיימר נעצר ונשמר בהצלחה",
+      "viewEntries": "צפה ברשומות",
+      "stopError": "שגיאה בעצירת הטיימר",
+      "paused": "הטיימר הושהה בהצלחה",
+      "pauseError": "שגיאה בהשהיית הטיימר",
+      "resumed": "הטיימר חודש בהצלחה",
+      "resumeError": "שגיאה בחידוש הטיימר",
+      "notesSaved": "ההערות נשמרו",
+      "notesError": "שגיאה בשמירת ההערות",
+      "pausedTitle": "מושהה"
+    },
+    "rates": {
+      "loading": "טוען את תעריפי הלקוח...",
+      "error": "לא הצלחנו לטעון את תעריפי הלקוח."
     }
   },
   "Contact": {
@@ -2300,7 +2342,17 @@
     "DOCUMENT_APPROVED": "התעודה אושרה — בטל אישור כדי לערוך",
     "APPROVE_REQUIRES_ACTIVE": "ניתן לאשר רק תעודה פעילה שטרם שולמה",
     "UNAPPROVE_REQUIRES_UNPAID": "לא ניתן לבטל אישור בתעודה ששולמה או בוטלה",
-    "CANCEL_REQUIRES_UNAPPROVED": "התעודה אושרה — בטל אישור לפני ביטול התעודה"
+    "CANCEL_REQUIRES_UNAPPROVED": "התעודה אושרה — בטל אישור לפני ביטול התעודה",
+    "INVALID_DATE": "התאריך לא תקין",
+    "PERIOD_ALREADY_BILLED": "החיוב הקבוע לחודש הזה כבר נכלל בתעודה אחרת",
+    "AMOUNT_EXCEEDS_OUTSTANDING": "הסכום גבוה מהיתרה לתשלום",
+    "CANCEL_HAS_PAYMENTS": "לא ניתן לבטל תעודה עם תשלומים רשומים. מחק קודם את התשלומים.",
+    "CLIENT_HAS_NO_EMAIL": "ללקוח אין כתובת מייל. הוסף כתובת בפרטי הלקוח.",
+    "PAYMENT_DOC_CANCELED": "לא ניתן לרשום תשלום על תעודה מבוטלת",
+    "PAYMENT_NOT_FOUND": "התשלום לא נמצא",
+    "RATE_LIMITED": "יותר מדי בקשות. נסה שוב בעוד רגע.",
+    "SEND_REQUIRES_ACTIVE": "לא ניתן לשתף או לשלוח תעודה מבוטלת",
+    "PROJECT_HAS_BILLED_ENTRIES": "אי אפשר למחוק את הפרויקט: יש בו רשומות שכבר חויבו. אפשר להעביר אותו לארכיון."
   },
   "Pwa": {
     "dialogLabel": "התקנת האפליקציה",
@@ -2425,7 +2477,9 @@
       "generatedOn": "נוצר בתאריך {date}",
       "noEntries": "לא נמצאו רשומות לתקופה שנבחרה",
       "logTimeNow": "רשום זמן עכשיו",
-      "noReportYet": "בחר פילטרים ולחץ על \"צור דוח\" להצגת הדוח"
+      "noReportYet": "בחר פילטרים ולחץ על \"צור דוח\" להצגת הדוח",
+      "staleNotice": "שינית את הפילטרים. הדוח שמוצג, וגם הייצוא שלו, עדיין לפי הפילטרים הקודמים.",
+      "regenerate": "צור דוח מעודכן"
     },
     "pdf": {
       "button": "יצא ל-PDF",
@@ -2482,7 +2536,6 @@
       "fromLabel": "מתאריך",
       "toLabel": "עד תאריך",
       "selectAll": "סמן הכל",
-      "rangeNote": "במצב טווח מוצגות רשומות זמן בלבד. חיובים חודשיים קבועים זמינים בבחירת חודש.",
       "pickClientPrompt": "בחר לקוח כדי לראות פריטים לחיוב.",
       "loadError": "שגיאה בטעינת פריטים לחיוב.",
       "emptyTitle": "אין פריטים לחיוב ללקוח הזה 🎉",
@@ -2491,12 +2544,20 @@
       "fixedHeading": "חיובים קבועים",
       "actualDuration": "(בפועל {duration})",
       "discountBadge": "{percent}%-",
-      "alreadyBilled": "כבר חויב החודש",
+      "alreadyBilled": "כבר חויב",
       "selectedTotal": "סה״כ נבחר",
       "issuing": "מפיק...",
       "issueButton": "הפק תעודת התחשבנות",
       "issuedToast": "תעודה #{number} נוצרה",
-      "issueError": "שגיאה ביצירת התעודה"
+      "issueError": "שגיאה ביצירת התעודה",
+      "filterModeAll": "כל מה שלא חויב",
+      "allNote": "מוצגת כל העבודה שעוד לא חויבה, מכל התקופות. חיובים חודשיים קבועים זמינים בבחירת חודש או טווח.",
+      "clientsError": "שגיאה בטעינת הלקוחות",
+      "emptyPeriodTitle": "אין פריטים לחיוב בתקופה שנבחרה",
+      "outsideTitle": "יש עוד {count, plural, one {רשומה אחת שלא חויבה} other {# רשומות שלא חויבו}} מחוץ לתקופה, בסך <b>{amount}</b>",
+      "outsideBody": "הישנה ביותר מתאריך {date}.",
+      "outsideAction": "הצג את כל מה שלא חויב",
+      "possiblyBilled": "ייתכן שכבר חויב, כדאי לבדוק"
     },
     "documents": {
       "loadErrorTitle": "לא הצלחנו לטעון את התעודות",
@@ -2510,7 +2571,21 @@
       "showingCount": "מציג {shown} מתוך {total}",
       "noMatchTitle": "אין תעודות בסטטוס הזה",
       "noMatchBody": "שנה את הסינון כדי לראות תעודות אחרות.",
-      "showAll": "הצג הכל"
+      "showAll": "הצג הכל",
+      "clientFilterLabel": "לקוח",
+      "exportCsv": "ייצוא CSV",
+      "noClientDocsTitle": "אין תעודות ללקוח הזה",
+      "csv": {
+        "number": "מספר",
+        "date": "תאריך הפקה",
+        "client": "לקוח",
+        "status": "סטטוס",
+        "currency": "מטבע",
+        "net": "לפני מע״מ",
+        "vat": "מע״מ",
+        "gross": "סה״כ",
+        "outstanding": "יתרה לתשלום"
+      }
     },
     "doc": {
       "outstandingShort": "נותר {amount}",
@@ -2589,14 +2664,14 @@
       "sendConfirmAction": "שלח",
       "sentStatus": "נשלח ב-{date} אל {email}",
       "publicLinkActive": "הקישור הציבורי פעיל עד {date}.",
-      "publicLinkInactive": "הקישור הציבורי אינו פעיל. שליחה מחדש תיצור קישור חדש ל־30 יום.",
+      "publicLinkInactive": "הקישור הציבורי אינו פעיל. שליחה או שיתוף ייצרו קישור חדש.",
       "revokeLinkTitle": "ביטול הקישור הציבורי",
       "revokeLinkBody": "לבטל מיד את הקישור? הלקוח לא יוכל עוד לפתוח אותו. אפשר לשלוח את המסמך שוב כדי ליצור קישור חדש.",
       "revokeLinkAction": "בטל קישור",
       "revokeLinkSuccess": "הקישור הציבורי בוטל",
       "revokeLinkError": "ביטול הקישור נכשל. נסה שוב.",
       "resend": "שלח שוב",
-      "sendNoEmail": "ללקוח אין כתובת מייל. הוסף כתובת בפרטי הלקוח כדי לשלוח.",
+      "sendNoEmail": "ללקוח אין כתובת מייל. הוסף כתובת בפרטי הלקוח, או שתף את הקישור בוואטסאפ או בהעתקה.",
       "sendError": "שליחת המסמך נכשלה. נסה שוב.",
       "sendSuccess": "המסמך נשלח ללקוח",
       "discount": "הנחה",
@@ -2622,7 +2697,14 @@
       "removeLineReturnHint": "הפריט יחזור לרשימת הפריטים לחיוב ויוכל להיכלל בתעודה עתידית.",
       "removeLineWriteOffOption": "לבטל את הפריט (ויתור)",
       "removeLineWriteOffHint": "הוסכם שלא לחייב על הפריט — הוא לא יחזור לרשימת החיוב. ניתן לשחזר ממסך הרשומות.",
-      "lineWrittenOff": "הפריט הוסר וסומן כוויתור"
+      "lineWrittenOff": "הפריט הוסר וסומן כוויתור",
+      "discountInvalid": "ערך הנחה לא תקין. ההנחה לא נשמרה.",
+      "copyLink": "העתק קישור ללקוח",
+      "shareWhatsApp": "שתף בוואטסאפ",
+      "linkCopied": "הקישור הועתק",
+      "linkError": "לא הצלחנו ליצור קישור. נסה שוב.",
+      "linkManualCopy": "הדפדפן חסם את ההעתקה. אפשר להעתיק מכאן:",
+      "whatsAppMessage": "היי, הנה ההתחשבנות (מסמך {number}):\n{url}"
     },
     "payments": {
       "title": "תשלומים",
@@ -2650,7 +2732,10 @@
         "check": "צ׳ק",
         "credit": "כרטיס אשראי",
         "other": "אחר"
-      }
+      },
+      "deleteTitle": "מחיקת תשלום",
+      "deleteBody": "למחוק את התשלום בסך {amount} מתאריך {date}? לא ניתן לשחזר אותו.",
+      "deleteAction": "מחק תשלום"
     }
   },
   "Portal": {

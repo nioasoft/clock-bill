@@ -7,7 +7,12 @@
     "loading": "Loading...",
     "skipToMain": "Skip to main content",
     "close": "Close",
-    "accessibilityStatement": "Accessibility statement"
+    "accessibilityStatement": "Accessibility statement",
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month",
+    "chooseMonth": "Choose a month",
+    "retry": "Try again",
+    "sessionError": "We couldn't load your account. Check your connection and try again."
   },
   "Meta": {
     "title": "ClockBill | Log every job, follow every payment",
@@ -455,7 +460,16 @@
       "delete": "Error deleting entry"
     },
     "list": {
-      "loading": "Loading time entries..."
+      "loading": "Loading time entries...",
+      "error": "Your entries could not be loaded.",
+      "refreshError": "The change was saved, but the list could not be refreshed. Reload the page.",
+      "showing": "Showing {shown} of {total} entries",
+      "loadMore": "Load more",
+      "loadingMore": "Loading...",
+      "loadMoreError": "Loading more entries failed. Try again.",
+      "totalsLabel": "Totals for this filter",
+      "totalHours": "Hours",
+      "totalAmount": "Amount"
     },
     "empty": {
       "message": "No time entries yet",
@@ -485,7 +499,8 @@
       "pendingBillingBadge": "Awaiting billing",
       "restoreWriteOff": "Restore to billable",
       "restoreWriteOffSuccess": "Entry returned to the billable list",
-      "restoreWriteOffError": "Restore failed — try again"
+      "restoreWriteOffError": "Restore failed — try again",
+      "continue": "Continue: start a timer with the same details"
     },
     "deleteDialog": {
       "title": "Delete Time Entry",
@@ -983,7 +998,9 @@
       "title": "Delete project",
       "body": "Delete the project \"{name}\"? This action cannot be undone.",
       "deleting": "Deleting...",
-      "confirm": "Delete project"
+      "confirm": "Delete project",
+      "entryCount": "{count, plural, =0 {The project has no time entries.} one {1 time entry will be deleted with the project.} other {# time entries will be deleted with the project.}}",
+      "archiveInstead": "Archive instead"
     },
     "archive": {
       "title": "Archive project",
@@ -1036,6 +1053,9 @@
       "archiveFailed": "Failed to archive the project",
       "restoreFailed": "Failed to restore the project",
       "duplicateFailed": "Failed to duplicate the project"
+    },
+    "list": {
+      "error": "Your projects could not be loaded."
     }
   },
   "Settings": {
@@ -1312,7 +1332,8 @@
       "exportButton": "Export my data",
       "exporting": "Exporting...",
       "exportError": "Data export failed. Please try again."
-    }
+    },
+    "loadError": "Your settings could not be loaded. Saving is disabled until they are."
   },
   "Auth": {
     "serverErrors": {
@@ -1667,7 +1688,28 @@
         "newTask": "Create a task",
         "newClient": "Create a client",
         "openBilling": "Open billing"
-      }
+      },
+      "error": "Search failed",
+      "errorHint": "Check your connection and try again"
+    },
+    "toasts": {
+      "projectRequired": "Select a project",
+      "started": "Timer started",
+      "startError": "Failed to start the timer",
+      "stopped": "Timer stopped and saved",
+      "viewEntries": "View entries",
+      "stopError": "Failed to stop the timer",
+      "paused": "Timer paused",
+      "pauseError": "Failed to pause the timer",
+      "resumed": "Timer resumed",
+      "resumeError": "Failed to resume the timer",
+      "notesSaved": "Notes saved",
+      "notesError": "Failed to save the notes",
+      "pausedTitle": "Paused"
+    },
+    "rates": {
+      "loading": "Loading the client's rates...",
+      "error": "The client's rates could not be loaded."
     }
   },
   "Contact": {
@@ -2300,7 +2342,17 @@
     "DOCUMENT_APPROVED": "Document is approved — remove the approval to edit",
     "APPROVE_REQUIRES_ACTIVE": "Only an active, unpaid document can be approved",
     "UNAPPROVE_REQUIRES_UNPAID": "Cannot remove approval from a paid or canceled document",
-    "CANCEL_REQUIRES_UNAPPROVED": "Document is approved — remove the approval before canceling"
+    "CANCEL_REQUIRES_UNAPPROVED": "Document is approved — remove the approval before canceling",
+    "INVALID_DATE": "That date is not valid",
+    "PERIOD_ALREADY_BILLED": "This fixed charge was already billed for that month",
+    "AMOUNT_EXCEEDS_OUTSTANDING": "The amount is higher than the outstanding balance",
+    "CANCEL_HAS_PAYMENTS": "A document with recorded payments cannot be canceled. Delete the payments first.",
+    "CLIENT_HAS_NO_EMAIL": "This client has no email address. Add one in the client details.",
+    "PAYMENT_DOC_CANCELED": "A payment cannot be recorded on a canceled document",
+    "PAYMENT_NOT_FOUND": "Payment not found",
+    "RATE_LIMITED": "Too many requests. Try again in a moment.",
+    "SEND_REQUIRES_ACTIVE": "A canceled document cannot be shared or sent",
+    "PROJECT_HAS_BILLED_ENTRIES": "This project can't be deleted because some of its entries were already billed. You can archive it instead."
   },
   "Pwa": {
     "dialogLabel": "Install the app",
@@ -2425,7 +2477,9 @@
       "generatedOn": "Generated on {date}",
       "noEntries": "No entries found for the selected period",
       "logTimeNow": "Log time now",
-      "noReportYet": "Select filters and click \"Generate report\" to view the report"
+      "noReportYet": "Select filters and click \"Generate report\" to view the report",
+      "staleNotice": "You changed the filters. The report shown, and its exports, still use the previous ones.",
+      "regenerate": "Update the report"
     },
     "pdf": {
       "button": "Export to PDF",
@@ -2482,7 +2536,6 @@
       "fromLabel": "From",
       "toLabel": "To",
       "selectAll": "Select all",
-      "rangeNote": "In range mode only time entries are shown. Fixed monthly charges are available when selecting a month.",
       "pickClientPrompt": "Select a client to see billable items.",
       "loadError": "Error loading billable items.",
       "emptyTitle": "No billable items for this client 🎉",
@@ -2491,12 +2544,20 @@
       "fixedHeading": "Fixed charges",
       "actualDuration": "(actual {duration})",
       "discountBadge": "-{percent}%",
-      "alreadyBilled": "Already billed this month",
+      "alreadyBilled": "Already billed",
       "selectedTotal": "Selected total",
       "issuing": "Issuing...",
       "issueButton": "Issue settlement document",
       "issuedToast": "Document #{number} created",
-      "issueError": "Error creating the document"
+      "issueError": "Error creating the document",
+      "filterModeAll": "All unbilled",
+      "allNote": "Showing all unbilled work from every period. Fixed monthly charges are available when you choose a month or a range.",
+      "clientsError": "Clients could not be loaded",
+      "emptyPeriodTitle": "Nothing to bill in the selected period",
+      "outsideTitle": "{count, plural, one {1 more unbilled entry} other {# more unbilled entries}} outside this period, worth <b>{amount}</b>",
+      "outsideBody": "The oldest is from {date}.",
+      "outsideAction": "Show all unbilled work",
+      "possiblyBilled": "May already be billed, please check"
     },
     "documents": {
       "loadErrorTitle": "We couldn't load the documents",
@@ -2510,7 +2571,21 @@
       "showingCount": "Showing {shown} of {total}",
       "noMatchTitle": "No documents with this status",
       "noMatchBody": "Change the filter to see other documents.",
-      "showAll": "Show all"
+      "showAll": "Show all",
+      "clientFilterLabel": "Client",
+      "exportCsv": "Export CSV",
+      "noClientDocsTitle": "This client has no documents",
+      "csv": {
+        "number": "Number",
+        "date": "Issue date",
+        "client": "Client",
+        "status": "Status",
+        "currency": "Currency",
+        "net": "Before VAT",
+        "vat": "VAT",
+        "gross": "Total",
+        "outstanding": "Outstanding"
+      }
     },
     "doc": {
       "outstandingShort": "{amount} left",
@@ -2589,14 +2664,14 @@
       "sendConfirmAction": "Send",
       "sentStatus": "Sent on {date} to {email}",
       "publicLinkActive": "The public link is active until {date}.",
-      "publicLinkInactive": "The public link is inactive. Sending again will create a new 30-day link.",
+      "publicLinkInactive": "The public link is inactive. Sending or sharing creates a new one.",
       "revokeLinkTitle": "Revoke public link",
       "revokeLinkBody": "Revoke this link now? The client will no longer be able to open it. You can send the document again to create a new link.",
       "revokeLinkAction": "Revoke link",
       "revokeLinkSuccess": "The public link was revoked",
       "revokeLinkError": "We couldn't revoke the link. Please try again.",
       "resend": "Send again",
-      "sendNoEmail": "This client has no email address. Add one in the client details to send.",
+      "sendNoEmail": "This client has no email address. Add one in the client details, or share the link by WhatsApp or by copying it.",
       "sendError": "Sending the document failed. Please try again.",
       "sendSuccess": "The document was sent to the client",
       "discount": "Discount",
@@ -2622,7 +2697,14 @@
       "removeLineReturnHint": "The item returns to the billable list and can be included in a future document.",
       "removeLineWriteOffOption": "Cancel the item (write-off)",
       "removeLineWriteOffHint": "Agreed not to bill this item — it will not return to the billable list. You can restore it from the entries page.",
-      "lineWrittenOff": "Item removed and marked as written off"
+      "lineWrittenOff": "Item removed and marked as written off",
+      "discountInvalid": "Invalid discount. It was not saved.",
+      "copyLink": "Copy client link",
+      "shareWhatsApp": "Share on WhatsApp",
+      "linkCopied": "Link copied",
+      "linkError": "The link could not be created. Please try again.",
+      "linkManualCopy": "Your browser blocked copying. Copy it from here:",
+      "whatsAppMessage": "Hi, here is the statement (document {number}):\n{url}"
     },
     "payments": {
       "title": "Payments",
@@ -2650,7 +2732,10 @@
         "check": "Check",
         "credit": "Credit card",
         "other": "Other"
-      }
+      },
+      "deleteTitle": "Delete payment",
+      "deleteBody": "Delete the payment of {amount} from {date}? This cannot be undone.",
+      "deleteAction": "Delete payment"
     }
   },
   "Portal": {

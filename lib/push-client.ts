@@ -95,3 +95,32 @@ export async function unsubscribeFromPush(): Promise<boolean> {
     return false;
   }
 }
+
+let ensured = false;
+
+/**
+ * Re-register this browser once per login: logout drops the subscription, so a
+ * returning user would otherwise stop getting the alerts they left enabled.
+ */
+export function ensurePushSubscription(): void {
+  if (ensured || process.env.NODE_ENV !== "production") return;
+  if (!isPushSupported() || Notification.permission !== "granted") return;
+  ensured = true;
+  void subscribeToPush();
+}
+
+/**
+ * Forget the signed-out user on this device: purge cached pages and drop the
+ * push subscription, so the next person gets neither. Call after logout or
+ * account deletion succeeds. The server row is pruned on its next send (410).
+ */
+export function clearDeviceSession(): void {
+  ensured = false;
+  if (!("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.controller?.postMessage("CLEAR_CACHE");
+  navigator.serviceWorker
+    .getRegistration()
+    .then((reg) => reg?.pushManager?.getSubscription())
+    .then((subscription) => subscription?.unsubscribe())
+    .catch((error: unknown) => console.error("Failed to drop push subscription:", error));
+}

@@ -1,6 +1,7 @@
 import { createLogger } from "@/lib/logger";
 const logger = createLogger("api:charge-documents:id:approve");
 import { NextRequest, NextResponse } from "next/server";
+import { logAuditEvent } from "@/lib/audit";
 import { getUser } from "@/lib/auth";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -15,7 +16,7 @@ export async function POST(_request: NextRequest, ctx: Ctx) {
     const user = await getUser();
     if (!user) return NextResponse.json({ success: false, error_code: "UNAUTHORIZED", message: "לא מחובר" }, { status: 401 });
     const { id } = await ctx.params;
-    const { query, adminQuery } = await import("@/lib/db");
+    const { query } = await import("@/lib/db");
 
     const updated = await query(
       `UPDATE charge_documents
@@ -43,11 +44,13 @@ export async function POST(_request: NextRequest, ctx: Ctx) {
       return NextResponse.json({ success: false, error_code: "APPROVE_REQUIRES_ACTIVE", message: "ניתן לאשר רק תעודה פעילה שטרם שולמה" }, { status: 409 });
     }
 
-    await adminQuery(
-      `INSERT INTO audit_events (id, actor_id, action, target_type, target_id, metadata)
-       VALUES (gen_random_uuid()::text, $1, 'charge_document.approved', 'charge_document', $2, $3)`,
-      [user.id, id, JSON.stringify({ docNumber: updated.rows[0].doc_number, by: "owner" })]
-    );
+    await logAuditEvent({
+      actorId: user.id,
+      action: "charge_document.approved",
+      targetType: "charge_document",
+      targetId: id,
+      metadata: { docNumber: updated.rows[0].doc_number, by: "owner" },
+    });
 
     return NextResponse.json({
       success: true,
@@ -68,7 +71,7 @@ export async function DELETE(_request: NextRequest, ctx: Ctx) {
     const user = await getUser();
     if (!user) return NextResponse.json({ success: false, error_code: "UNAUTHORIZED", message: "לא מחובר" }, { status: 401 });
     const { id } = await ctx.params;
-    const { query, adminQuery } = await import("@/lib/db");
+    const { query } = await import("@/lib/db");
 
     const updated = await query(
       `UPDATE charge_documents
@@ -93,11 +96,13 @@ export async function DELETE(_request: NextRequest, ctx: Ctx) {
       return NextResponse.json({ success: false, error_code: "UNAPPROVE_REQUIRES_UNPAID", message: "לא ניתן לבטל אישור בתעודה ששולמה או בוטלה" }, { status: 409 });
     }
 
-    await adminQuery(
-      `INSERT INTO audit_events (id, actor_id, action, target_type, target_id, metadata)
-       VALUES (gen_random_uuid()::text, $1, 'charge_document.approval_removed', 'charge_document', $2, $3)`,
-      [user.id, id, JSON.stringify({ docNumber: updated.rows[0].doc_number })]
-    );
+    await logAuditEvent({
+      actorId: user.id,
+      action: "charge_document.approval_removed",
+      targetType: "charge_document",
+      targetId: id,
+      metadata: { docNumber: updated.rows[0].doc_number },
+    });
 
     return NextResponse.json({ success: true });
   } catch (error) {

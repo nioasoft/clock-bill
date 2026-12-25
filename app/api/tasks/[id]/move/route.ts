@@ -5,6 +5,7 @@ import { parseBody } from "@/lib/api-validation";
 import { moveTaskSchema } from "@/lib/schemas/tasks";
 import { appToday } from "@/lib/dates";
 import { createLogger } from "@/lib/logger";
+import { resolveDefaultHourlyRate } from "@/lib/default-rate";
 
 const logger = createLogger("tasks:move");
 
@@ -81,13 +82,16 @@ export async function PATCH(
       const now = new Date();
       // App-timezone day, not the UTC runtime's — see the note in /api/timer/start.
       const today = appToday(now);
+      const fallback = task.rate == null
+        ? await resolveDefaultHourlyRate(client, user.id, task.project_id)
+        : null;
       const inserted = await client.query<{ id: string }>(
         `INSERT INTO time_entries
            (id, user_id, project_id, task_id, description, start_time, date, duration,
             is_billable, billing_kind, rate, rate_label)
          VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, 0, TRUE, 'hourly', $7, $8)
          RETURNING id`,
-        [user.id, task.project_id, id, task.title, now.toISOString(), today, task.rate, task.rate_label]
+        [user.id, task.project_id, id, task.title, now.toISOString(), today, task.rate ?? fallback?.rate ?? null, task.rate_label ?? fallback?.label ?? null]
       );
       return inserted.rows[0].id;
     });

@@ -5,6 +5,7 @@ import { getUser } from "@/lib/auth";
 import { parseBody } from "@/lib/api-validation";
 import { appToday } from "@/lib/dates";
 import { createLogger } from "@/lib/logger";
+import { resolveDefaultHourlyRate } from "@/lib/default-rate";
 
 const logger = createLogger("timer:start");
 
@@ -53,7 +54,7 @@ export async function POST(request: NextRequest) {
       if (projectCheck.rows.length === 0) return null;
 
       const { getLockedClientIds } = await import("@/lib/plan-guard");
-      if ((await getLockedClientIds(userId!)).has(projectCheck.rows[0].client_id)) return { planLocked: true as const };
+      if ((await getLockedClientIds(userId!, client)).has(projectCheck.rows[0].client_id)) return { planLocked: true as const };
 
       // If a task was supplied it must belong to THIS user AND THIS project —
       // the FK alone only proves the task id exists, not that it's the caller's.
@@ -65,13 +66,15 @@ export async function POST(request: NextRequest) {
         if (taskCheck.rows.length === 0) return { taskInvalid: true as const };
       }
 
+      const fallback = rate == null ? await resolveDefaultHourlyRate(client, userId!, projectId!) : null;
+
       // Create the running time entry. Multiple concurrent running timers per
       // user are allowed (e.g. two projects at once).
       const result = await client.query<{ id: string }>(
         `INSERT INTO time_entries (id, user_id, project_id, task_id, description, start_time, date, duration, is_billable, billing_kind, rate, rate_label)
          VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, 0, TRUE, 'hourly', $7, $8)
          RETURNING id`,
-        [userId, projectId, taskId || null, description || "", now.toISOString(), today, rate ?? null, rateLabel?.trim() || null]
+        [userId, projectId, taskId || null, description || "", now.toISOString(), today, rate ?? fallback?.rate ?? null, rateLabel?.trim() || fallback?.label || null]
       );
 
       // Starting a timer ON a task = you're working on it → move it to

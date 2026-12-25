@@ -1,20 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { NextIntlClientProvider } from "next-intl";
-import { Link } from "@/src/i18n/navigation";
+import { Link, getPathname } from "@/src/i18n/navigation";
 import { formatDuration as formatDurationLib, formatDate as formatDateLib } from "@/lib/format";
 import { formatCurrency as formatCurrencyLib } from "@/lib/currency";
 import { showSuccessToast, showErrorToast } from "@/lib/toast";
 import { resolveDocumentLocale, type DocumentLanguage } from "@/lib/document-language";
 import { useDocumentMessages } from "@/lib/document-messages";
-// NOT `new Date(y, m, 1).toISOString()` — that builds LOCAL midnight of the 1st and
-// then serializes it as UTC, so in Israel (UTC+2/+3) the "first day of this month"
-// preset resolved to the LAST day of the previous month, every single time.
-import { appDateBoundaries, appToday } from "@/lib/dates";
+import { appToday } from "@/lib/dates";
 import { printPdfContent } from "./printStyles";
 import { PdfReportContent } from "./PdfReportContent";
+import { StaleReportNotice } from "./StaleReportNotice";
+import { useApiErrorMessage } from "./useApiErrorMessage";
+import {
+  defaultReportFilters,
+  reportFilterParams,
+  sameReportFilters,
+  toDateOnly,
+  type ReportFilters,
+} from "./reportsUrl";
 import {
   Dialog,
   DialogContent,
@@ -36,15 +42,6 @@ export interface UserProfile {
   preferredPdfTemplate: string;
   pdfPrimaryColor: string;
   pdfAccentColor: string;
-}
-
-/** Active report filters (date range + client/project scope). */
-export interface ReportFilters {
-  clientId: string;
-  projectId: string;
-  startDate: string;
-  endDate: string;
-  includeFixedCharges: boolean;
 }
 
 interface Project {
@@ -191,9 +188,23 @@ interface ReportPreset {
   updatedAt: string;
 }
 
+/** The API returns preset dates as full ISO strings; date inputs need YYYY-MM-DD. */
+function normalizePresets(presets: ReportPreset[] | undefined): ReportPreset[] {
+  return (presets ?? []).map((preset) => ({
+    ...preset,
+    startDate: toDateOnly(preset.startDate) || null,
+    endDate: toDateOnly(preset.endDate) || null,
+  }));
+}
 
-export default function AdHocReportTab() {
+export default function AdHocReportTab({
+  linkedFilters = null,
+}: {
+  /** Filters from a shared link: applied and generated on arrival. */
+  linkedFilters?: ReportFilters | null;
+}) {
   const t = useTranslations("Reports");
+  const apiError = useApiErrorMessage();
   const locale = useLocale();
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -208,13 +219,13 @@ export default function AdHocReportTab() {
   const [presets, setPresets] = useState<ReportPreset[]>([]);
   const [presetsLoading, setPresetsLoading] = useState(false);
   const [presetName, setPresetName] = useState("");
-  const [filters, setFilters] = useState({
-    clientId: "",
-    projectId: "",
-    startDate: appDateBoundaries().startOfMonth, // First day of current month
-    endDate: appToday(), // Today
-    includeFixedCharges: true,
-  });
+  // What the form shows. May differ from the report on screen until regenerated.
+  const [filters, setFilters] = useState<ReportFilters>(() => linkedFilters ?? defaultReportFilters());
+  // What the visible report was generated with. Everything derived from the
+  // report (period, PDF, Excel, shared link, language) must use this one.
+  const [generatedFilters, setGeneratedFilters] = useState<ReportFilters | null>(null);
+  const reportFilters = generatedFilters ?? filters;
+  const reportSeq = useRef(0);
   const [error, setError] = useState("");
   const [showWorkTimes, setShowWorkTimes] = useState(false);
 
@@ -223,8 +234,8 @@ export default function AdHocReportTab() {
   // For a single selected client we resolve from its setting+currency; for
   // "all clients" we fall back to the UI locale. A manual He/En toggle can
   // override per print, and the override resets when the client changes.
-  const selectedClient = filters.clientId
-    ? clients.find((c) => c.id === filters.clientId)
+  const selectedClient = reportFilters.clientId
+    ? clients.find((c) => c.id === reportFilters.clientId)
     : undefined;
   const clientDocLocale: DocumentLanguage = selectedClient
     ? resolveDocumentLocale(
@@ -239,7 +250,7 @@ export default function AdHocReportTab() {
   // Reset the manual override whenever the selected client changes.
   useEffect(() => {
     setDocLangOverride(null);
-  }, [filters.clientId]);
+  }, [reportFilters.clientId]);
 
   const docLocale: DocumentLanguage = docLangOverride ?? clientDocLocale;
   const docMessages = useDocumentMessages(docLocale);
@@ -273,7 +284,7 @@ export default function AdHocReportTab() {
 
         setClients(data.clients || []);
         setProjects(data.projects || []);
-        setPresets(data.presets || []);
+        setPresets(normalizePresets(data.presets));
       } catch (error) {
         console.error("Error loading reports init:", error);
       } finally {
@@ -286,66 +297,44 @@ export default function AdHocReportTab() {
     fetchInit();
   }, []);
 
-  // Check for URL parameters on mount (for shared links)
+  const runReport = useCallback(
+    async (next: ReportFilters): Promise<void> => {
+      // Only the latest request may update the screen.
+      const seq = ++reportSeq.current;
+      setReportLoading(true);
+      setError("");
+      try {
+        const response = await fetch(`/api/reports?${reportFilterParams(next).toString()}`);
+        const data = await response.json();
+        if (seq !== reportSeq.current) return;
+        if (data.success) {
+          setReportData(data.report);
+          setGeneratedFilters(next);
+          // Keep the generated report in focus while leaving the current filter
+          // summary one accessible disclosure away.
+          setShowFilters(false);
+        } else {
+          setError(apiError(data, t("report.generateError")));
+        }
+      } catch (error) {
+        if (seq !== reportSeq.current) return;
+        console.error("Error generating report:", error);
+        setError(t("report.generateError"));
+      } finally {
+        if (seq === reportSeq.current) setReportLoading(false);
+      }
+    },
+    [apiError, t]
+  );
+
+  const generateReport = () => void runReport(filters);
+
+  // A shared link carries its filters in the URL: run them at once.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const clientId = params.get("clientId");
-    const projectId = params.get("projectId");
-    const startDate = params.get("startDate");
-    const endDate = params.get("endDate");
-    const includeFixedCharges = params.get("includeFixedCharges");
-
-    // If any filter parameters exist in URL, update filters and generate report
-    if (clientId || projectId || startDate || endDate) {
-      setFilters({
-        clientId: clientId || "",
-        projectId: projectId || "",
-        startDate: startDate || appDateBoundaries().startOfMonth,
-        endDate: endDate || appToday(),
-        includeFixedCharges: includeFixedCharges !== "0",
-      });
-
-      // Auto-generate report after a short delay to ensure filters are set
-      setTimeout(() => {
-        generateReport();
-      }, 100);
-    }
-    // Mount-only: parse shared-link URL params once. generateReport is a stable
-    // closure here; adding it (or filters) would re-run on every render.
+    if (linkedFilters) void runReport(linkedFilters);
+    // Mount-only: later filter edits must not re-run the link.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const generateReport = async () => {
-    setReportLoading(true);
-    setError("");
-
-    try {
-      // Build query parameters
-      const params = new URLSearchParams();
-      if (filters.clientId) params.append("clientId", filters.clientId);
-      if (filters.projectId) params.append("projectId", filters.projectId);
-      if (filters.startDate) params.append("startDate", filters.startDate);
-      if (filters.endDate) params.append("endDate", filters.endDate);
-      params.append("includeFixedCharges", filters.includeFixedCharges ? "1" : "0");
-
-      const response = await fetch(`/api/reports?${params.toString()}`);
-      const data = await response.json();
-
-      if (data.success) {
-        setReportData(data.report);
-        // Keep the generated report in focus while leaving the current filter
-        // summary one accessible disclosure away.
-        setShowFilters(false);
-      } else {
-        setError(data.message || t("report.generateError"));
-      }
-    } catch (error) {
-      console.error("Error generating report:", error);
-      setError(t("report.generateError"));
-    } finally {
-      setReportLoading(false);
-    }
-  };
 
   const handleSavePreset = async () => {
     if (!presetName.trim()) {
@@ -377,10 +366,10 @@ export default function AdHocReportTab() {
         const presetsResponse = await fetch("/api/reports/presets");
         const presetsData = await presetsResponse.json();
         if (presetsData.success) {
-          setPresets(presetsData.presets || []);
+          setPresets(normalizePresets(presetsData.presets));
         }
       } else {
-        showErrorToast(data.message || t("preset.saveError"));
+        showErrorToast(apiError(data, t("preset.saveError")));
       }
     } catch (error) {
       console.error("Error saving preset:", error);
@@ -389,14 +378,17 @@ export default function AdHocReportTab() {
   };
 
   const handleLoadPreset = async (preset: ReportPreset) => {
-    setFilters({
+    const defaults = defaultReportFilters();
+    const next: ReportFilters = {
       clientId: preset.clientId || "",
       projectId: preset.projectId || "",
-      startDate: preset.startDate || appDateBoundaries().startOfMonth,
-      endDate: preset.endDate || appToday(),
+      startDate: preset.startDate || defaults.startDate,
+      endDate: preset.endDate || defaults.endDate,
       includeFixedCharges: true,
-    });
+    };
+    setFilters(next);
     setShowLoadPresetDialog(false);
+    void runReport(next);
     showSuccessToast(t("preset.loaded"));
   };
 
@@ -415,10 +407,10 @@ export default function AdHocReportTab() {
         const presetsResponse = await fetch("/api/reports/presets");
         const presetsData = await presetsResponse.json();
         if (presetsData.success) {
-          setPresets(presetsData.presets || []);
+          setPresets(normalizePresets(presetsData.presets));
         }
       } else {
-        showErrorToast(data.message || t("preset.deleteError"));
+        showErrorToast(apiError(data, t("preset.deleteError")));
       }
     } catch (error) {
       console.error("Error deleting preset:", error);
@@ -462,10 +454,10 @@ export default function AdHocReportTab() {
   const confirmExportPdf = (template: PdfTemplate) => {
     // Delegate to the shared, direction-aware print helper (same routine the
     // charge-document view uses) so RTL/LTR and template styling stay consistent.
-    const clientName = filters.clientId
-      ? clients.find((c) => c.id === filters.clientId)?.name || "all-clients"
+    const clientName = reportFilters.clientId
+      ? clients.find((c) => c.id === reportFilters.clientId)?.name || "all-clients"
       : "all-clients";
-    const dateRange = `${filters.startDate}_to_${filters.endDate}`;
+    const dateRange = `${reportFilters.startDate}_to_${reportFilters.endDate}`;
     const pdfFilename = `report_${dateRange}_${clientName}`;
     const primaryColor = userProfile?.pdfPrimaryColor || "#A8622D";
     const accentColor = userProfile?.pdfAccentColor || "#347B52";
@@ -482,13 +474,7 @@ export default function AdHocReportTab() {
 
   const handleExportExcel = async () => {
     try {
-      // Build query parameters
-      const params = new URLSearchParams();
-      if (filters.clientId) params.append("clientId", filters.clientId);
-      if (filters.projectId) params.append("projectId", filters.projectId);
-      if (filters.startDate) params.append("startDate", filters.startDate);
-      if (filters.endDate) params.append("endDate", filters.endDate);
-      params.append("includeFixedCharges", filters.includeFixedCharges ? "1" : "0");
+      const params = reportFilterParams(reportFilters);
       // Excel headers/labels render in the DOCUMENT locale (client language),
       // not the UI locale. The route builds locale-keyed labels from ?locale=.
       params.append("locale", docLocale);
@@ -530,23 +516,16 @@ export default function AdHocReportTab() {
 
   const handleShareReport = async () => {
     try {
-      // Build shareable URL with current filters
-      const params = new URLSearchParams();
-      if (filters.clientId) params.append("clientId", filters.clientId);
-      if (filters.projectId) params.append("projectId", filters.projectId);
-      if (filters.startDate) params.append("startDate", filters.startDate);
-      if (filters.endDate) params.append("endDate", filters.endDate);
-      params.append("includeFixedCharges", filters.includeFixedCharges ? "1" : "0");
+      const params = reportFilterParams(reportFilters);
 
-      const baseUrl = window.location.origin + "/reports";
-      const shareUrl = `${baseUrl}?${params.toString()}`;
+      params.set("tab", "report");
+
+      // getPathname keeps the /en prefix for English users.
+      const shareUrl = `${window.location.origin}${getPathname({ href: "/reports", locale })}?${params.toString()}`;
 
       // Copy to clipboard
       await navigator.clipboard.writeText(shareUrl);
       showSuccessToast(t("share.copied"));
-
-      // Optional: Auto-generate report when shared link is opened
-      // This will be handled by useEffect that reads URL params on mount
     } catch (error) {
       console.error("Error copying link:", error);
       showErrorToast(t("share.error"));
@@ -695,15 +674,7 @@ export default function AdHocReportTab() {
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    setFilters({
-                      clientId: "",
-                      projectId: "",
-                      startDate: appDateBoundaries().startOfMonth,
-                      endDate: appToday(),
-                      includeFixedCharges: true,
-                    })
-                  }
+                  onClick={() => setFilters(defaultReportFilters())}
                   className="min-h-[44px] rounded-[var(--radius)] px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-surface hover:text-foreground"
                 >
                   {t("filters.clear")}
@@ -743,6 +714,7 @@ export default function AdHocReportTab() {
         {/* Report Results */}
         {reportData && !reportLoading && (
           <div className="space-y-6">
+            {!sameReportFilters(filters, reportFilters) && <StaleReportNotice onRegenerate={generateReport} />}
             {/* Export Buttons */}
             <div className="flex flex-wrap items-center justify-between gap-3 no-print">
               {/* Document-language toggle: which language the printed PDF /
@@ -826,7 +798,7 @@ export default function AdHocReportTab() {
                 <PdfReportContent
                   report={reportData}
                   userProfile={userProfile}
-                  filters={filters}
+                  filters={reportFilters}
                   showWorkTimes={showWorkTimes}
                 />
               </NextIntlClientProvider>
@@ -897,7 +869,7 @@ export default function AdHocReportTab() {
                   {t("summary.period")}
                 </h3>
                 <p className="text-lg font-semibold">
-                  {t("summary.periodRange", { start: filters.startDate, end: filters.endDate })}
+                  {t("summary.periodRange", { start: reportFilters.startDate, end: reportFilters.endDate })}
                 </p>
               </div>
             </div>

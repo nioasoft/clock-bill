@@ -64,7 +64,7 @@ interface VercelBlobPutResult {
 
 // Dynamic import for Vercel Blob (only available in production when package is installed)
 let blobPut: ((filename: string, file: File | Buffer, options: VercelBlobPutOptions) => Promise<VercelBlobPutResult>) | null = null;
-let blobDel: ((pathname: string) => Promise<void>) | null = null;
+let blobDel: ((url: string) => Promise<void>) | null = null;
 let blobInitialized = false;
 
 // Lazily load Vercel Blob in production
@@ -105,7 +105,7 @@ class LocalStorageAdapter implements StorageAdapter {
     // the key leaks no user id / timestamp and can never be an executable .html.
     const { buffer, ext } = await readValidatedImage(file);
     const filename = `${randomUUID()}.${ext}`;
-    const filepath = path.join(this.getUploadDir(prefix), filename);
+    const filepath = path.join(/*turbopackIgnore: true*/ this.getUploadDir(prefix), filename);
     await writeFile(filepath, buffer);
 
     return `/uploads/${prefix}/${filename}`;
@@ -149,10 +149,10 @@ class BlobStorageAdapter implements StorageAdapter {
       throw new Error("Vercel Blob del is not available");
     }
 
-    // Extract the blob path from the URL and let errors propagate. Callers that
-    // prefer best-effort cleanup already catch errors; account deletion does not.
-    const urlObj = new URL(url);
-    await blobDel(urlObj.pathname);
+    // Pass the full URL: its pathname has a leading slash the stored key lacks.
+    // Errors propagate. Callers that prefer best-effort cleanup already catch
+    // them; account deletion does not.
+    await blobDel(url);
   }
 
   getUrl(_filename: string, _prefix: string): string {

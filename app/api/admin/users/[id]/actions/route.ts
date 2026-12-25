@@ -22,6 +22,8 @@ import { createLogger } from "@/lib/logger";
 import { logAuditEvent, requestIp } from "@/lib/audit";
 import { deleteUserDatabaseRows } from "@/lib/user-data-lifecycle";
 import { deleteFile } from "@/lib/storage";
+import { getPolar } from "@/lib/polar";
+import { cancelPolarBilling, PolarCancellationError, POLAR_CANCELLATION_MESSAGE } from "@/lib/auth/polar-customer";
 
 const logger = createLogger("api:admin:actions");
 
@@ -142,8 +144,21 @@ export async function POST(
         const profile = await adminQuery<{
           logo_url: string | null;
           signature_url: string | null;
-        }>(`SELECT logo_url, signature_url FROM user_profiles WHERE user_id = $1`, [userId]);
-        const files = [profile.rows[0]?.logo_url, profile.rows[0]?.signature_url].filter(
+          polar_subscription_id: string | null;
+          subscription_status: string | null;
+        }>(
+          `SELECT logo_url, signature_url, polar_subscription_id, subscription_status
+             FROM user_profiles WHERE user_id = $1`,
+          [userId]
+        );
+        const row = profile.rows[0];
+        // Billing first: once the rows are gone nothing links the charge to a user.
+        await cancelPolarBilling(
+          userId,
+          row ? { subscriptionId: row.polar_subscription_id, status: row.subscription_status } : null,
+          getPolar
+        );
+        const files = [row?.logo_url, row?.signature_url].filter(
           (url): url is string => Boolean(url)
         );
         await Promise.all(files.map((url) => deleteFile(url)));
@@ -167,6 +182,12 @@ export async function POST(
         return NextResponse.json({ success: false, error_code: "UNKNOWN_ACTION", message: "פעולה לא מוכרת" }, { status: 400 });
     }
   } catch (error) {
+    if (error instanceof PolarCancellationError) {
+      return NextResponse.json(
+        { success: false, error_code: "SERVER_ERROR", message: POLAR_CANCELLATION_MESSAGE },
+        { status: 502 }
+      );
+    }
     logger.error("Admin action error", error);
     return NextResponse.json({ success: false, error_code: "SERVER_ERROR", message: "שגיאת שרת" }, { status: 500 });
   }

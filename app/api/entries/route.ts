@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { PoolClient } from "pg";
 import { getUser } from "@/lib/auth";
+import { isCalendarDate } from "@/lib/schemas/dates";
 import { parseBody } from "@/lib/api-validation";
 import { entryBodySchema } from "@/lib/schemas/entries";
+import { CHARGEABLE_SQL, ENTRY_AMOUNT_SQL, PROFILE_JOIN_SQL } from "@/lib/entry-pricing";
 import { entrySelectColumns, mapEntryRow, type EntryRow } from "@/lib/transformers/entries";
 import { createLogger } from "@/lib/logger";
+import { resolveDefaultHourlyRate } from "@/lib/default-rate";
 
 const logger = createLogger("entries:list");
 
@@ -37,6 +40,9 @@ export async function GET(request: NextRequest) {
     const projectId = searchParams.get("projectId");
     const startDate = searchParams.get("startDate");
     const endDate = searchParams.get("endDate");
+    if ([startDate, endDate].some((d) => d && !isCalendarDate(d))) {
+      return NextResponse.json({ success: false, error_code: "INVALID_DATE", message: "תאריך לא תקין" }, { status: 400 });
+    }
 
     // Pagination params (bounded to protect the DB from unbounded scans)
     const limit = Math.min(
@@ -103,7 +109,21 @@ export async function GET(request: NextRequest) {
     queryText += ` LIMIT $${filterIndex} OFFSET $${filterIndex + 1}`;
     queryParams.push(limit, offset);
 
-    const result = await query<EntryRow & { total_count: string }>(queryText, queryParams);
+    const [result, totalsResult] = await Promise.all([
+      query<EntryRow & { total_count: string }>(queryText, queryParams),
+      // Totals of the whole filter, not just this page. Amounts stay per currency.
+      query<{ currency: string; minutes: number; amount: number }>(
+        `SELECT COALESCE(c.currency, 'ILS') AS currency,
+                COALESCE(SUM(te.duration), 0)::float8 AS minutes,
+                COALESCE(SUM(${ENTRY_AMOUNT_SQL}) FILTER (WHERE ${CHARGEABLE_SQL}), 0)::float8 AS amount
+           FROM time_entries te
+           JOIN projects p ON te.project_id = p.id
+           JOIN clients c ON p.client_id = c.id
+           ${PROFILE_JOIN_SQL}${whereClause}
+          GROUP BY 1`,
+        filterParams
+      ),
+    ]);
 
     const total = parseInt(result.rows[0]?.total_count || "0", 10);
 
@@ -112,6 +132,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: true,
       entries,
+      totals: {
+        minutes: totalsResult.rows.reduce((sum, row) => sum + row.minutes, 0),
+        amounts: Object.fromEntries(
+          totalsResult.rows.filter((row) => row.amount > 0).map((row) => [row.currency, row.amount])
+        ),
+      },
       pagination: {
         total,
         limit,
@@ -174,7 +200,7 @@ export async function POST(request: NextRequest) {
       }
 
       const { getLockedClientIds } = await import("@/lib/plan-guard");
-      if ((await getLockedClientIds(user.id)).has(projectCheck.rows[0].client_id)) {
+      if ((await getLockedClientIds(user.id, client)).has(projectCheck.rows[0].client_id)) {
         return { planLocked: true as const };
       }
 
@@ -189,6 +215,12 @@ export async function POST(request: NextRequest) {
           return { taskInvalid: true as const };
         }
       }
+
+      // Snapshot a rate even when the caller sent none (form submitted before the
+      // rates loaded, API use): an entry without one can't be billed.
+      const fallback = !isItem && rate == null
+        ? await resolveDefaultHourlyRate(client, user.id, projectId)
+        : null;
 
       // Item lines get a stable, per-user, never-reused reference number.
       // Atomic upsert on the user's counter; creates a minimal profile row if
@@ -233,8 +265,8 @@ export async function POST(request: NextRequest) {
           notes?.trim() || null,
           isBillable !== undefined ? isBillable : true,
           kind,
-          rate ?? null,
-          rateLabel?.trim() || null,
+          rate ?? fallback?.rate ?? null,
+          rateLabel?.trim() || fallback?.label || null,
           isItem ? (quantity ?? null) : null,
           itemRef,
           isItem ? unit?.trim() || null : null,

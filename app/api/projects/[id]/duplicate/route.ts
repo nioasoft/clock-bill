@@ -61,12 +61,13 @@ export async function POST(
         fixed_monthly_fee: number | null;
         fixed_monthly_start_date: string | null;
         fixed_monthly_end_date: string | null;
+        billing_rounding: string | null;
         notes: string | null;
       }>(
         `SELECT p.id, p.name, p.client_id, c.name as client_name,
                 p.status, p.start_date, p.end_date,
                 p.fixed_monthly_enabled, p.fixed_monthly_fee, p.fixed_monthly_start_date, p.fixed_monthly_end_date,
-                p.notes
+                p.billing_rounding, p.notes
          FROM projects p
          JOIN clients c ON p.client_id = c.id
          WHERE p.id = $1 AND p.user_id = $2`,
@@ -80,7 +81,7 @@ export async function POST(
       const original = originalResult.rows[0];
 
       const { getLockedClientIds } = await import("@/lib/plan-guard");
-      if ((await getLockedClientIds(user.id)).has(original.client_id)) {
+      if ((await getLockedClientIds(user.id, client)).has(original.client_id)) {
         return { notFound: false as const, planLocked: true as const };
       }
 
@@ -106,9 +107,9 @@ export async function POST(
         `INSERT INTO projects (
           id, user_id, client_id, name, status, start_date, end_date,
           fixed_monthly_enabled, fixed_monthly_fee, fixed_monthly_start_date, fixed_monthly_end_date,
-          notes
+          notes, billing_rounding
         )
-         VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          RETURNING id, created_at`,
         [
           user.id,
@@ -122,6 +123,7 @@ export async function POST(
           original.fixed_monthly_start_date,
           original.fixed_monthly_end_date,
           original.notes,
+          original.billing_rounding,
         ]
       );
 

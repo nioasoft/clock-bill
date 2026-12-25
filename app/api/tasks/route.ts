@@ -88,7 +88,7 @@ export async function POST(request: NextRequest) {
         return { error: { code: "PROJECT_NOT_FOUND", message: "הפרויקט לא נמצא", status: 404 } as const };
 
       const { getLockedClientIds } = await import("@/lib/plan-guard");
-      if ((await getLockedClientIds(user.id)).has(clientId))
+      if ((await getLockedClientIds(user.id, client)).has(clientId))
         return { planLocked: true as const };
 
       const rateCheck = await client.query<{ id: string; rate: number; name: string }>(

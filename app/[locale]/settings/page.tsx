@@ -22,50 +22,22 @@ import { messageForError } from "@/lib/api-error";
 import { ROUNDING_MODES } from "@/lib/rounding";
 import { THEMES } from "@/lib/themes";
 import { useTheme } from "@/components/theme-provider";
-import { subscribeToPush, unsubscribeFromPush } from "@/lib/push-client";
+import { clearDeviceSession, subscribeToPush, unsubscribeFromPush } from "@/lib/push-client";
 import { persistLocale } from "@/lib/locale-preference";
+import { useQueryClient } from "@tanstack/react-query";
+import { cacheSavedProfile, useProfile, type Profile } from "@/hooks/use-profile";
+import { useUserFormats } from "@/hooks/use-user-formats";
+import { CURRENCY_CODES } from "@/lib/currencies-list";
+import { LoadError } from "@/components/load-error";
+import { LogoutAllDialog } from "@/components/settings/logout-all-dialog";
+import { SettingToggle } from "@/components/settings/setting-toggle";
+import { notificationPayload } from "@/components/settings/notification-payload";
 
 interface Session {
   id: string;
   created_at: string;
   expires_at: string;
   is_current: boolean;
-}
-
-interface Profile {
-  id: string;
-  userId: string;
-  businessName: string | null;
-  logoUrl: string | null;
-  signatureUrl: string | null;
-  phone: string | null;
-  email: string | null;
-  address: string | null;
-  taxId: string | null;
-  vatRegistered: boolean;
-  vatRate: number | null;
-  website: string | null;
-  defaultCurrency: string;
-  preferredPdfTemplate: string;
-  invoicePrefix: string | null;
-  nextInvoiceNumber: number | null;
-  paymentTerms: string | null;
-  bankName: string | null;
-  bankAccountNumber: string | null;
-  bankBranch: string | null;
-  bankSwift: string | null;
-  pdfPrimaryColor: string;
-  pdfAccentColor: string;
-  pdfPrimaryText: string;
-  longTimerEnabled: boolean;
-  longTimerThreshold: number;
-  dailyReminderEnabled: boolean;
-  dailyReminderTime: string;
-  lastReminderDate: string | null;
-  dateFormat: string;
-  timeFormat: string;
-  createdAt: string;
-  updatedAt: string;
 }
 
 type SettingsTab = "profile" | "appearance" | "account";
@@ -78,14 +50,25 @@ export default function SettingsPage() {
   const tRounding = useTranslations("Rounding");
   const locale = useLocale();
   const isHebrew = locale !== "en";
-  const intlLocale = locale === "en" ? "en-US" : "he-IL";
   const router = useRouter();
   const pathname = usePathname();
   const { theme, setTheme } = useTheme();
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
   const [sessions, setSessions] = useState<Session[]>([]);
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const {
+    data: loaded,
+    isError: profileFailed,
+    isSuccess,
+    isFetchedAfterMount,
+    refetch: refetchProfile,
+  } = useProfile();
+  const profile = loaded ?? null;
+  const profileFresh = isSuccess && isFetchedAfterMount;
+  const [profileReady, setProfileReady] = useState(false);
+  const updateCachedProfile = (patch: Partial<Profile>) => cacheSavedProfile(queryClient, patch);
+  const formats = useUserFormats();
+  const [sessionsLoading, setSessionsLoading] = useState(true);
   const [profileLoading, setProfileLoading] = useState(false);
   // Per-section save state (Profile & Business is split into independent
   // save cards): which section is currently saving + the last result.
@@ -175,21 +158,6 @@ export default function SettingsPage() {
     return () => cancelAnimationFrame(frame);
   }, [activeTab]);
 
-  useEffect(() => {
-    if (activeTab === "profile") {
-      // Profile & Business: business profile + billing base.
-      fetchProfile();
-    } else if (activeTab === "account") {
-      // Account: subscription + notifications + sessions.
-      fetchBillingPlan();
-      fetchProfile();
-      fetchSessions();
-      checkNotificationPermission();
-    }
-    // "appearance" needs no fetch (theme is local; DashboardCustomizer self-loads).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab]);
-
   // Check notification permission on mount
   useEffect(() => {
     if ("Notification" in window) {
@@ -221,70 +189,61 @@ export default function SettingsPage() {
     }
   };
 
-  // Fetch profile data
-  const fetchProfile = async () => {
-    setLoading(true);
-    setProfileError("");
-    try {
-      const response = await fetch("/api/profile");
-      const data = await response.json();
+  // Load the forms ONCE per visit, from a fresh response (the shared cache may be
+  // a minute old). Later cache updates never touch what is being typed, and
+  // nothing can be saved until this ran, so blanks can't overwrite real data.
+  useEffect(() => {
+    void refetchProfile({ cancelRefetch: false });
+  }, [refetchProfile]);
 
-      if (data.success) {
-        setProfile(data.profile);
-        // Initialize form state
-        setBusinessName(data.profile.businessName || "");
-        setPhone(data.profile.phone || "");
-        setEmail(data.profile.email || "");
-        // Structured address. Legacy fallback: if street/city were never set
-        // but a single-line address exists, seed the street field so existing
-        // users don't appear to lose their address (re-saving recomposes it).
-        {
-          const street = data.profile.addressStreet || "";
-          const city = data.profile.addressCity || "";
-          if (!street && !city && data.profile.address) {
-            setAddressStreet(data.profile.address);
-            setAddressCity("");
-          } else {
-            setAddressStreet(street);
-            setAddressCity(city);
-          }
-        }
-        setTaxId(data.profile.taxId || "");
-        setVatRegistered(Boolean(data.profile.vatRegistered));
-        setVatRate(data.profile.vatRate != null ? String(data.profile.vatRate) : "18");
-        setWebsite(data.profile.website || "");
-        setShowWebsiteOnDoc(Boolean(data.profile.showWebsiteOnDoc));
-        setDefaultCurrency(data.profile.defaultCurrency || "ILS");
-        setPreferredPdfTemplate(data.profile.preferredPdfTemplate || "modern");
-        setDefaultRate(data.profile.defaultRate != null ? String(data.profile.defaultRate) : "");
-        setDefaultBillingRounding(data.profile.defaultBillingRounding || "none");
-        setBankName(data.profile.bankName || "");
-        setBankAccountNumber(data.profile.bankAccountNumber || "");
-        setBankBranch(data.profile.bankBranch || "");
-        setBankSwift(data.profile.bankSwift || "");
-        setPdfPrimaryColor(data.profile.pdfPrimaryColor || "#A8622D");
-        setPdfAccentColor(data.profile.pdfAccentColor || "#347B52");
-        setPdfPrimaryText(data.profile.pdfPrimaryText === "dark" ? "dark" : "light");
-        // Initialize notification settings
-        setLongTimerEnabled(data.profile.longTimerEnabled ?? true);
-        setLongTimerThreshold((data.profile.longTimerThreshold ?? 120).toString());
-        setDailyReminderEnabled(data.profile.dailyReminderEnabled ?? false);
-        setDailyReminderTime(data.profile.dailyReminderTime ?? "09:00");
-        // Initialize format preferences
-        setDateFormat(data.profile.dateFormat || "DD/MM/YYYY");
-        setTimeFormat(data.profile.timeFormat || "24h");
+  useEffect(() => {
+    if (profileReady || !loaded || !profileFresh) return;
+    setBusinessName(loaded.businessName || "");
+    setPhone(loaded.phone || "");
+    setEmail(loaded.email || "");
+    // Structured address. Legacy fallback: if street/city were never set
+    // but a single-line address exists, seed the street field so existing
+    // users don't appear to lose their address (re-saving recomposes it).
+    {
+      const street = loaded.addressStreet || "";
+      const city = loaded.addressCity || "";
+      if (!street && !city && loaded.address) {
+        setAddressStreet(loaded.address);
+        setAddressCity("");
       } else {
-        setProfileError(data.error_code ? messageForError(data, tRoot) : t("toasts.loadProfileError"));
+        setAddressStreet(street);
+        setAddressCity(city);
       }
-    } catch {
-      setProfileError(t("toasts.networkError"));
-    } finally {
-      setLoading(false);
     }
-  };
+    setTaxId(loaded.taxId || "");
+    setVatRegistered(Boolean(loaded.vatRegistered));
+    setVatRate(loaded.vatRate != null ? String(loaded.vatRate) : "18");
+    setWebsite(loaded.website || "");
+    setShowWebsiteOnDoc(Boolean(loaded.showWebsiteOnDoc));
+    setDefaultCurrency(loaded.defaultCurrency || "ILS");
+    setPreferredPdfTemplate(loaded.preferredPdfTemplate || "modern");
+    setDefaultRate(loaded.defaultRate != null ? String(loaded.defaultRate) : "");
+    setDefaultBillingRounding(loaded.defaultBillingRounding || "none");
+    setBankName(loaded.bankName || "");
+    setBankAccountNumber(loaded.bankAccountNumber || "");
+    setBankBranch(loaded.bankBranch || "");
+    setBankSwift(loaded.bankSwift || "");
+    setPdfPrimaryColor(loaded.pdfPrimaryColor || "#A8622D");
+    setPdfAccentColor(loaded.pdfAccentColor || "#347B52");
+    setPdfPrimaryText(loaded.pdfPrimaryText === "dark" ? "dark" : "light");
+    // Initialize notification settings
+    setLongTimerEnabled(loaded.longTimerEnabled ?? true);
+    setLongTimerThreshold((loaded.longTimerThreshold ?? 120).toString());
+    setDailyReminderEnabled(loaded.dailyReminderEnabled ?? false);
+    setDailyReminderTime(loaded.dailyReminderTime ?? "09:00");
+    // Initialize format preferences
+    setDateFormat(loaded.dateFormat || "DD/MM/YYYY");
+    setTimeFormat(loaded.timeFormat || "24h");
+    setProfileReady(true);
+  }, [loaded, profileFresh, profileReady]);
 
   const fetchSessions = async () => {
-    setLoading(true);
+    setSessionsLoading(true);
     setError("");
     try {
       const response = await fetch("/api/sessions");
@@ -298,19 +257,8 @@ export default function SettingsPage() {
     } catch {
       setError(t("toasts.networkError"));
     } finally {
-      setLoading(false);
+      setSessionsLoading(false);
     }
-  };
-
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleString(intlLocale, {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
   };
 
   const getDeviceInfo = (sessionId: string) => {
@@ -327,7 +275,7 @@ export default function SettingsPage() {
       const response = await fetch("/api/auth/logout", { method: "POST" });
       const data = await response.json();
       if (data.success) {
-        navigator.serviceWorker?.controller?.postMessage("CLEAR_CACHE");
+        clearDeviceSession();
         router.push("/login");
         router.refresh();
       } else {
@@ -380,7 +328,7 @@ export default function SettingsPage() {
       });
       const data = await response.json();
       if (data.success) {
-        setProfile(data.profile);
+        cacheSavedProfile(queryClient, data.profile as Profile, fields as Partial<Profile>);
         setSectionResult({ section, ok: true });
         setTimeout(() => setSectionResult((r) => (r?.section === section ? null : r)), 3000);
       } else {
@@ -411,7 +359,7 @@ export default function SettingsPage() {
       )}
       <button
         type="submit"
-        disabled={savingSection === section}
+        disabled={!profileReady || savingSection === section}
         className="min-h-11 rounded-[var(--radius)] bg-primary px-5 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
       >
         {savingSection === section ? t("business.saving") : t("business.saveButton")}
@@ -429,18 +377,18 @@ export default function SettingsPage() {
       const response = await fetch("/api/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          longTimerEnabled,
-          longTimerThreshold: parseInt(longTimerThreshold, 10),
-          dailyReminderEnabled,
-          dailyReminderTime,
-        }),
+        body: JSON.stringify(
+          notificationPayload({ longTimerEnabled, longTimerThreshold, dailyReminderEnabled, dailyReminderTime })
+        ),
       });
 
       const data = await response.json();
 
       if (data.success) {
-        setProfile(data.profile);
+        cacheSavedProfile(queryClient, data.profile as Profile);
+        // A cleared field was not sent: show the value that is still saved.
+        setLongTimerThreshold(String(data.profile.longTimerThreshold ?? 120));
+        setDailyReminderTime(data.profile.dailyReminderTime ?? "09:00");
         // Keep the Web Push subscription in sync with the toggles: drop it when
         // both alerts are off, (re)register it when at least one is on.
         if (!longTimerEnabled && !dailyReminderEnabled) {
@@ -483,8 +431,8 @@ export default function SettingsPage() {
     // Show test notification
     new Notification(t("toasts.testNotificationTitle"), {
       body: t("toasts.testNotificationBody"),
-      dir: "rtl",
-      lang: "he",
+      dir: isHebrew ? "rtl" : "ltr",
+      lang: locale,
     });
 
     setTimeout(() => setTestingNotification(false), 1000);
@@ -511,7 +459,7 @@ export default function SettingsPage() {
       const data = await response.json();
 
       if (data.success) {
-        setProfile((prev) => (prev ? { ...prev, logoUrl: data.logoUrl } : null));
+        updateCachedProfile({ logoUrl: data.logoUrl });
         setSuccessMessage(t("toasts.logoUploaded"));
         setTimeout(() => setSuccessMessage(""), 3000);
       } else {
@@ -544,7 +492,7 @@ export default function SettingsPage() {
       const data = await response.json();
 
       if (data.success) {
-        setProfile((prev) => (prev ? { ...prev, logoUrl: null } : null));
+        updateCachedProfile({ logoUrl: null });
         setSuccessMessage(t("toasts.logoRemoved"));
         setTimeout(() => setSuccessMessage(""), 3000);
       } else {
@@ -578,7 +526,7 @@ export default function SettingsPage() {
       const data = await response.json();
 
       if (data.success) {
-        setProfile((prev) => (prev ? { ...prev, signatureUrl: data.signatureUrl } : null));
+        updateCachedProfile({ signatureUrl: data.signatureUrl });
         setSuccessMessage(t("toasts.signatureUploaded"));
         setTimeout(() => setSuccessMessage(""), 3000);
       } else {
@@ -611,7 +559,7 @@ export default function SettingsPage() {
       const data = await response.json();
 
       if (data.success) {
-        setProfile((prev) => (prev ? { ...prev, signatureUrl: null } : null));
+        updateCachedProfile({ signatureUrl: null });
         setSuccessMessage(t("toasts.signatureRemoved"));
         setTimeout(() => setSuccessMessage(""), 3000);
       } else {
@@ -632,6 +580,7 @@ export default function SettingsPage() {
     if (next !== "he" && next !== "en") return;
     if (next === locale) return;
     await persistLocale(next);
+    updateCachedProfile({ locale: next });
     router.replace(pathname, { locale: next });
   };
 
@@ -648,6 +597,14 @@ export default function SettingsPage() {
       // Ignore — billingPlan stays null and the panel renders nothing.
     }
   };
+
+  useEffect(() => {
+    if (activeTab !== "account") return;
+    fetchBillingPlan();
+    fetchSessions();
+    checkNotificationPermission();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
 
   // Open the Polar-hosted customer portal so paid users can manage their subscription.
   const handleManageSubscription = async () => {
@@ -741,6 +698,12 @@ export default function SettingsPage() {
           items={sectionNavItems[activeTab]}
         />
 
+        {profileFailed && !profileReady && (
+          <div className="mb-6">
+            <LoadError message={t("loadError")} onRetry={() => void refetchProfile()} />
+          </div>
+        )}
+
         {(savingSection || sectionResult) && (
           <div
             role={sectionResult && !sectionResult.ok ? "alert" : "status"}
@@ -822,7 +785,7 @@ export default function SettingsPage() {
         {/* Display preferences — date / time / language. Instant-save (no
             button), consistent with theme + dashboard above. */}
         {activeTab === "appearance" && (
-          <div id="settings-display" className="order-3 scroll-mt-36 space-y-6 target:ring-2 target:ring-ring lg:scroll-mt-6" role="tabpanel">
+          <div id="settings-display" inert={!profileReady} aria-busy={!profileReady} className="aria-busy:opacity-60 order-3 scroll-mt-36 space-y-6 target:ring-2 target:ring-ring lg:scroll-mt-6" role="tabpanel">
             <div className="bg-card rounded-[var(--radius-card)] border border-border p-5 sm:p-6">
               <h2 className="font-display text-lg font-bold text-foreground mb-1">
                 {t("display.sectionTitle")}
@@ -962,30 +925,23 @@ export default function SettingsPage() {
                 </div>
               )}
 
-              <div className="space-y-8">
+              <div inert={!profileReady} aria-busy={!profileReady} className="space-y-8 aria-busy:opacity-60">
                 {/* Long timer */}
                 <section className="space-y-4">
-                  <div className="flex items-center justify-between gap-4">
-                    <div>
-                      <label className="text-sm font-medium text-foreground">{t("notifications.longTimerTitle")}</label>
-                      <p className="text-xs text-muted-foreground mt-1">{t("notifications.longTimerToggleHint")}</p>
-                    </div>
-                    <label className="relative inline-flex min-h-11 shrink-0 cursor-pointer items-center">
-                      <input
-                        type="checkbox"
-                        checked={longTimerEnabled}
-                        onChange={(e) => setLongTimerEnabled(e.target.checked)}
-                        className="sr-only peer"
-                      />
-                      <div className="peer h-6 w-11 rounded-full bg-muted peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/30 peer-checked:bg-primary after:absolute after:top-[12px] after:h-5 after:w-5 after:-translate-y-1/2 after:rounded-full after:border after:border-border after:bg-card after:content-[''] after:transition-transform ltr:after:left-[2px] rtl:after:right-[2px] peer-checked:ltr:after:translate-x-full peer-checked:rtl:after:-translate-x-full peer-checked:after:border-primary-foreground"></div>
-                    </label>
-                  </div>
+                  <SettingToggle
+                    id="longTimerEnabled"
+                    label={t("notifications.longTimerTitle")}
+                    hint={t("notifications.longTimerToggleHint")}
+                    checked={longTimerEnabled}
+                    onChange={setLongTimerEnabled}
+                  />
                   {longTimerEnabled && (
                     <div>
-                      <label className="text-sm font-medium text-muted-foreground block mb-2">
+                      <label htmlFor="longTimerThreshold" className="text-sm font-medium text-muted-foreground block mb-2">
                         {t("notifications.thresholdLabel")}
                       </label>
                       <input
+                        id="longTimerThreshold"
                         type="number"
                         value={longTimerThreshold}
                         onChange={(e) => setLongTimerThreshold(e.target.value)}
@@ -996,8 +952,8 @@ export default function SettingsPage() {
                       />
                       <p className="text-xs text-muted-foreground mt-1">
                         {t("notifications.thresholdHint", {
-                          minutes: parseInt(longTimerThreshold, 10),
-                          hours: (parseInt(longTimerThreshold, 10) / 60).toFixed(1),
+                          minutes: parseInt(longTimerThreshold, 10) || 0,
+                          hours: ((parseInt(longTimerThreshold, 10) || 0) / 60).toFixed(1),
                         })}
                       </p>
                     </div>
@@ -1008,28 +964,22 @@ export default function SettingsPage() {
 
                 {/* Daily reminder */}
                 <section className="space-y-4">
-                  <div className="flex items-center justify-between gap-4">
-                    <div>
-                      <label className="text-sm font-medium text-foreground">{t("notifications.dailyReminderTitle")}</label>
-                      <p className="text-xs text-muted-foreground mt-1">{t("notifications.dailyReminderToggleHint")}</p>
-                    </div>
-                    <label className="relative inline-flex min-h-11 shrink-0 cursor-pointer items-center">
-                      <input
-                        type="checkbox"
-                        checked={dailyReminderEnabled}
-                        onChange={(e) => setDailyReminderEnabled(e.target.checked)}
-                        className="sr-only peer"
-                      />
-                      <div className="peer h-6 w-11 rounded-full bg-muted peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/30 peer-checked:bg-primary after:absolute after:top-[12px] after:h-5 after:w-5 after:-translate-y-1/2 after:rounded-full after:border after:border-border after:bg-card after:content-[''] after:transition-transform ltr:after:left-[2px] rtl:after:right-[2px] peer-checked:ltr:after:translate-x-full peer-checked:rtl:after:-translate-x-full peer-checked:after:border-primary-foreground"></div>
-                    </label>
-                  </div>
+                  <SettingToggle
+                    id="dailyReminderEnabled"
+                    label={t("notifications.dailyReminderTitle")}
+                    hint={t("notifications.dailyReminderToggleHint")}
+                    checked={dailyReminderEnabled}
+                    onChange={setDailyReminderEnabled}
+                  />
                   {dailyReminderEnabled && (
                     <div>
-                      <label className="text-sm font-medium text-muted-foreground block mb-2">
+                      <label htmlFor="dailyReminderTime" className="text-sm font-medium text-muted-foreground block mb-2">
                         {t("notifications.reminderTimeLabel")}
                       </label>
                       <input
+                        id="dailyReminderTime"
                         type="time"
+                        required
                         value={dailyReminderTime}
                         onChange={(e) => setDailyReminderTime(e.target.value)}
                         className={fieldClass()}
@@ -1047,7 +997,7 @@ export default function SettingsPage() {
             <div className="flex justify-end">
               <button
                 onClick={handleSaveNotificationSettings}
-                disabled={profileLoading}
+                disabled={!profileReady || profileLoading}
                 className="px-6 py-2 bg-primary text-primary-foreground font-medium rounded-[var(--radius)] hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {profileLoading ? (
@@ -1143,7 +1093,7 @@ export default function SettingsPage() {
                 {t("security.sessionsDescription")}
               </p>
 
-              {loading ? (
+              {sessionsLoading ? (
                 <div className="text-center py-8">
                   <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-primary border-t-transparent"></div>
                   <p className="mt-2 text-muted-foreground">{t("security.loadingSessions")}</p>
@@ -1194,8 +1144,8 @@ export default function SettingsPage() {
                         </p>
                         <p className="font-mono text-xs text-muted-foreground mt-0.5">
                           {t("security.sessionMeta", {
-                            created: formatDate(session.created_at),
-                            expires: formatDate(session.expires_at),
+                            created: formats.dateTime(session.created_at),
+                            expires: formats.dateTime(session.expires_at),
                           })}
                         </p>
                       </div>
@@ -1234,7 +1184,7 @@ export default function SettingsPage() {
         {/* Profile & Business — primary section of the Profile tab. Cards are a
             flex column so business details lead (order-1), then logo/signature. */}
         {activeTab === "profile" && (
-          <div className="order-1 flex flex-col gap-6" role="tabpanel">
+          <div inert={!profileReady} aria-busy={!profileReady} className="order-1 flex flex-col gap-6 aria-busy:opacity-60" role="tabpanel">
             {/* Logo Upload Section */}
             <div id="settings-logo" className="order-5 scroll-mt-36 rounded-[var(--radius-card)] border border-border bg-card p-5 target:ring-2 target:ring-ring sm:p-6 lg:scroll-mt-6">
               {logoError && (
@@ -1562,13 +1512,7 @@ export default function SettingsPage() {
                         id="defaultCurrency"
                         value={defaultCurrency}
                         onChange={setDefaultCurrency}
-                        options={[
-                          { value: "ILS", label: t("currencyOptions.ILS") },
-                          { value: "USD", label: t("currencyOptions.USD") },
-                          { value: "USDT", label: t("currencyOptions.USDT") },
-                          { value: "BTC", label: t("currencyOptions.BTC") },
-                          { value: "ETH", label: t("currencyOptions.ETH") },
-                        ]}
+                        options={CURRENCY_CODES.map((code) => ({ value: code, label: t(`currencyOptions.${code}`) }))}
                       />
                       <p className="text-xs text-muted-foreground mt-1">
                         {t("business.defaultCurrencyHint")}
@@ -1902,35 +1846,12 @@ export default function SettingsPage() {
       </PageContainer>
 
       {/* Confirmation Dialog */}
-      {showConfirmDialog && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-card rounded-[var(--radius-card)] border border-border-strong p-6 max-w-md w-full mx-4 motion-safe:animate-scale-in">
-            <h3 className="text-lg font-semibold text-foreground mb-4">
-              {t("security.confirmTitle")}
-            </h3>
-            <p className="text-muted-foreground mb-6">
-              {t("security.confirmDescription")}
-            </p>
-            <div className="flex gap-3 justify-end">
-              <button
-                onClick={() => setShowConfirmDialog(false)}
-                disabled={logoutAllLoading}
-                className="min-h-11 rounded-[var(--radius)] border border-border bg-card px-4 py-2 text-foreground transition-colors hover:bg-muted disabled:opacity-50"
-              >
-                {t("security.cancel")}
-              </button>
-              <button
-                onClick={handleLogoutAll}
-                disabled={logoutAllLoading}
-                className="min-h-11 rounded-[var(--radius)] bg-destructive px-4 py-2 text-destructive-foreground transition-colors hover:bg-destructive/90 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {logoutAllLoading ? t("security.loggingOut") : t("security.logoutAll")}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
+      <LogoutAllDialog
+        open={showConfirmDialog}
+        busy={logoutAllLoading}
+        onClose={() => setShowConfirmDialog(false)}
+        onConfirm={handleLogoutAll}
+      />
     </AppLayout>
   );
 }

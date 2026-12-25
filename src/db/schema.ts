@@ -6,7 +6,7 @@ import {
   date,
   integer,
   bigint,
-  real,
+  doublePrecision,
   jsonb,
   unique,
   index,
@@ -119,7 +119,7 @@ export const userProfiles = pgTable("user_profiles", {
   // Global business VAT status: registered (עוסק מורשה) charges VAT at vatRate.
   // Per-client overrides live on clients.vatMode; see lib/vat.ts.
   vatRegistered: boolean("vat_registered").default(false),
-  vatRate: real("vat_rate"),
+  vatRate: doublePrecision("vat_rate"),
   defaultCurrency: text("default_currency").default("ILS"),
   preferredPdfTemplate: text("preferred_pdf_template").default("modern"),
   // Invoice settings
@@ -145,7 +145,7 @@ export const userProfiles = pgTable("user_profiles", {
   pdfPrimaryText: text("pdf_primary_text").default("light"),
   pdfAccentText: text("pdf_accent_text").default("light"),
   // Working hours
-  workingHours: real("working_hours").default(8),
+  workingHours: doublePrecision("working_hours").default(8),
   // Notification settings
   longTimerEnabled: boolean("long_timer_enabled").default(true),
   longTimerThreshold: integer("long_timer_threshold").default(120),
@@ -174,7 +174,7 @@ export const userProfiles = pgTable("user_profiles", {
   // Chosen profession preset id (see lib/professions.ts); NULL = never chose.
   profession: text("profession"),
   // Base hourly rate; new entries fall back to this when client/task have none.
-  defaultRate: real("default_rate"),
+  defaultRate: doublePrecision("default_rate"),
   // Base billing rounding; clients/projects inherit when their value is NULL.
   defaultBillingRounding: text("default_billing_rounding").notNull().default("none"),
   // Controls the first-run onboarding modal. Backfilled true for existing users.
@@ -230,7 +230,7 @@ export const clients = pgTable(
     email: text("email"),
     phone: text("phone"),
     address: text("address"),
-    defaultRate: real("default_rate"),
+    defaultRate: doublePrecision("default_rate"),
     currency: text("currency").default("ILS"),
     // Billing time-rounding policy for hourly lines: 'none' | 'hour_up' | 'half_hour_up'.
     // Applied at billing time (report/charge-doc); never alters the raw worked duration.
@@ -251,9 +251,9 @@ export const clients = pgTable(
     // against re-firing within the same cycle). NULL = never reminded.
     settlementRemindedAt: date("settlement_reminded_at"),
     isRetainer: boolean("is_retainer").default(false),
-    retainerHours: real("retainer_hours"),
-    retainerMonthlyFee: real("retainer_monthly_fee"),
-    overageRate: real("overage_rate"),
+    retainerHours: doublePrecision("retainer_hours"),
+    retainerMonthlyFee: doublePrecision("retainer_monthly_fee"),
+    overageRate: doublePrecision("overage_rate"),
     notes: text("notes"),
     isActive: boolean("is_active").default(true),
     // Explicit "keep this client active" bump for the plan cap. NULL => rank by
@@ -300,7 +300,7 @@ export const clientRates = pgTable(
     // 'hourly' => price per hour; 'item' => price per unit (billed by quantity)
     kind: text("kind").notNull().default("hourly"),
     name: text("name").notNull(),
-    rate: real("rate").notNull(),
+    rate: doublePrecision("rate").notNull(),
     // Preselected hourly rate for the client; items are never default.
     isDefault: boolean("is_default").notNull().default(false),
     // Per-unit noun for an item rate ("פגישה"/"מילה"). NULL for hourly (implicit "שעה").
@@ -338,7 +338,7 @@ export const projects = pgTable(
     startDate: date("start_date"),
     endDate: date("end_date"),
     fixedMonthlyEnabled: boolean("fixed_monthly_enabled").default(false).notNull(),
-    fixedMonthlyFee: real("fixed_monthly_fee"),
+    fixedMonthlyFee: doublePrecision("fixed_monthly_fee"),
     fixedMonthlyStartDate: date("fixed_monthly_start_date"),
     fixedMonthlyEndDate: date("fixed_monthly_end_date"),
     // Per-project override of the client's hourly time-rounding policy.
@@ -379,14 +379,14 @@ export const tasks = pgTable(
       .references(() => projects.id, { onDelete: "cascade" }),
     // Chosen hourly rate. SET NULL on rate delete (snapshot below keeps display).
     rateId: text("rate_id").references(() => clientRates.id, { onDelete: "set null" }),
-    rate: real("rate"), // ₪/hour snapshot at assignment
+    rate: doublePrecision("rate"), // ₪/hour snapshot at assignment
     rateLabel: text("rate_label"), // rate name snapshot
     title: text("title").notNull(),
     notes: text("notes"),
     status: text("status").notNull().default("todo"),
     priority: text("priority").notNull().default("normal"),
     dueDate: date("due_date"),
-    position: real("position").notNull().default(1000),
+    position: doublePrecision("position").notNull().default(1000),
     tags: jsonb("tags").notNull().default([]),
     createdAt: timestamp("created_at").defaultNow(),
     updatedAt: timestamp("updated_at").defaultNow(),
@@ -423,17 +423,17 @@ export const timeEntries = pgTable(
     notes: text("notes"),
     isBillable: boolean("is_billable").default(true),
     pausedAt: timestamp("paused_at"),
-    totalPausedTime: integer("total_paused_time").default(0),
+    totalPausedTime: doublePrecision("total_paused_time").default(0),
     // Set by the notifications cron when a long-timer push was sent for this
     // running entry, so the alert fires once (not on every cron tick). NULL =
     // not yet notified; naturally NULL for new entries.
     longTimerNotifiedAt: timestamp("long_timer_notified_at"),
     // Per-line billing snapshot (immune to later edits of client_rates).
-    rate: real("rate"), // ₪/hour for hourly lines, ₪/unit for item lines
+    rate: doublePrecision("rate"), // ₪/hour for hourly lines, ₪/unit for item lines
     rateLabel: text("rate_label"), // the rate/item name at log time
     unit: text("unit"), // item unit-noun snapshot at log time (mirrors rate_label)
     billingKind: text("billing_kind"), // 'hourly' | 'item'; NULL => legacy hourly
-    quantity: real("quantity"), // units for an item line; ignored for hourly
+    quantity: doublePrecision("quantity"), // units for an item line; ignored for hourly
     // FK to the charge document this entry was settled into (NULL => unbilled).
     // Plain text column — the real FK is created in SQL (avoids a definition cycle).
     chargeDocumentId: text("charge_document_id"),
@@ -446,7 +446,7 @@ export const timeEntries = pgTable(
     writtenOffAt: timestamp("written_off_at"),
     // Per-entry discount (%), applied to the line amount at billing time.
     // NULL = no discount. Editable until the entry is settled into a document.
-    discountPercent: real("discount_percent"),
+    discountPercent: doublePrecision("discount_percent"),
     createdAt: timestamp("created_at").defaultNow(),
     updatedAt: timestamp("updated_at").defaultNow(),
   },
@@ -519,13 +519,13 @@ export const workTemplates = pgTable(
     notes: text("notes"),
     billingKind: text("billing_kind").notNull().default("hourly"),
     duration: integer("duration"),
-    quantity: real("quantity"),
-    rate: real("rate"),
+    quantity: doublePrecision("quantity"),
+    rate: doublePrecision("rate"),
     rateLabel: text("rate_label"),
     unit: text("unit"),
     isBillable: boolean("is_billable").notNull().default(true),
     // Per-entry discount (%) applied when logging work from this template.
-    discountPercent: real("discount_percent"),
+    discountPercent: doublePrecision("discount_percent"),
     createdAt: timestamp("created_at").defaultNow(),
     updatedAt: timestamp("updated_at").defaultNow(),
   },
@@ -600,7 +600,7 @@ export const chargeDocuments = pgTable(
     docNumber: integer("doc_number").notNull(),
     status: text("status").notNull().default("pending"),
     currency: text("currency").notNull().default("ILS"),
-    total: real("total"),
+    total: doublePrecision("total"),
     notes: text("notes"),
     pdfTemplate: text("pdf_template"),
     // Language snapshot at issue time. NULL = resolve live from the client.
@@ -608,7 +608,7 @@ export const chargeDocuments = pgTable(
     // VAT rate (%) snapshot at issue time, resolved via lib/vat.ts. NULL = no VAT
     // applied (exempt / not-registered / legacy doc). `total` stays the NET
     // subtotal; VAT + gross are derived at render from this rate.
-    vatRateSnapshot: real("vat_rate_snapshot"),
+    vatRateSnapshot: doublePrecision("vat_rate_snapshot"),
     // Optional summary block at the top of the document: NULL = none,
     // 'project' = group by project, 'type' = group by work type (line label).
     summaryMode: text("summary_mode"),
@@ -617,7 +617,7 @@ export const chargeDocuments = pgTable(
     // Document-level discount, applied to the net subtotal before VAT.
     // discountType: 'percent' | 'amount' | NULL (no discount).
     discountType: text("discount_type"),
-    discountValue: real("discount_value"),
+    discountValue: doublePrecision("discount_value"),
     // Public share: unguessable token backing the no-login client view at
     // /[locale]/doc/[token]. NULL until the document is first sent; regenerated
     // to revoke an old link. See spec 2026-06-21-charge-document-email.
@@ -699,6 +699,9 @@ export const chargeDocumentLines = pgTable(
       onDelete: "set null",
     }),
     periodMonth: text("period_month"),
+    // Project a fixed-monthly line billed; with periodMonth it is what stops the
+    // same month being charged twice. NULL for other lines and unmatched legacy ones.
+    projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
     // Source entry's date, snapshotted at issue time (NULL for fixed/retainer
     // lines and legacy docs created before this column → backfilled from the
     // locked source entry where possible).
@@ -708,13 +711,13 @@ export const chargeDocumentLines = pgTable(
     notes: text("notes"),
     itemRef: integer("item_ref"),
     billingKind: text("billing_kind"),
-    quantity: real("quantity"),
+    quantity: doublePrecision("quantity"),
     unit: text("unit"), // item unit-noun snapshot at issue time
-    rate: real("rate"),
-    amount: real("amount"),
+    rate: doublePrecision("rate"),
+    amount: doublePrecision("amount"),
     // Per-entry discount (%) snapshot at issue time. `amount` is already NET of
     // this discount; the % is kept so the document can itemize it per line.
-    discountPercent: real("discount_percent"),
+    discountPercent: doublePrecision("discount_percent"),
     // Project-name snapshot at issue time, used by the by-project summary block.
     // NULL for fixed/retainer lines and legacy docs created before this column.
     projectName: text("project_name"),
@@ -724,6 +727,9 @@ export const chargeDocumentLines = pgTable(
   (table) => [
     index("idx_charge_document_lines_document_id").on(table.documentId),
     index("idx_charge_document_lines_user_id").on(table.userId),
+    index("idx_charge_document_lines_project_month")
+      .on(table.projectId, table.periodMonth)
+      .where(sql`${table.projectId} IS NOT NULL`),
     // One active charge line per time entry (also serves lookups). Canceled docs
     // NULL their lines' time_entry_id so freed entries can be re-billed.
     uniqueIndex("uq_charge_document_lines_time_entry_id")
@@ -755,7 +761,7 @@ export const chargeDocumentPayments = pgTable(
     documentId: text("document_id")
       .notNull()
       .references(() => chargeDocuments.id, { onDelete: "cascade" }),
-    amount: real("amount").notNull(),
+    amount: doublePrecision("amount").notNull(),
     paidAt: date("paid_at").notNull(),
     method: text("method"),
     note: text("note"),

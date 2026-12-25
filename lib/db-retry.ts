@@ -13,8 +13,12 @@
  * True for the transient connection errors pg throws when the pool hands out a
  * socket that Neon/PgBouncer has already closed.
  */
-export function isTransientConnectionError(error: unknown): boolean {
+export function isTransientConnectionError(error: unknown, depth = 0): boolean {
   const msg = error instanceof Error ? error.message : String(error);
+  // Drizzle and Better Auth wrap the pg error; the real one is in `cause`.
+  const wrapped = error as { cause?: unknown; body?: { cause?: unknown } } | null | undefined;
+  const cause = wrapped?.cause ?? wrapped?.body?.cause;
+  if (cause && depth < 5 && isTransientConnectionError(cause, depth + 1)) return true;
   return (
     /Connection terminated unexpectedly/i.test(msg) ||
     /Connection terminated due to connection timeout/i.test(msg) ||

@@ -5,7 +5,7 @@ const logger = createLogger("api:admin:users:id");
  * Returns detailed user information for admin view
  */
 import { NextRequest, NextResponse } from "next/server";
-import { query } from "@/lib/db";
+import { adminQuery } from "@/lib/db";
 import { getAdminUser } from "@/lib/admin";
 
 export async function GET(
@@ -21,7 +21,7 @@ export async function GET(
     const { id: userId } = await params;
 
     // Get user info
-    const userResult = await query<{
+    const userResult = await adminQuery<{
       id: string;
       email: string;
       email_verified: boolean;
@@ -37,7 +37,7 @@ export async function GET(
 
     // Run all detail queries in parallel
     const [profileResult, clientsResult, projectsResult, entriesResult, sessionsResult] = await Promise.all([
-      query<{
+      adminQuery<{
         business_name: string | null;
         phone: string | null;
         email: string | null;
@@ -53,7 +53,7 @@ export async function GET(
          FROM user_profiles WHERE user_id = $1`,
         [userId]
       ),
-      query<{
+      adminQuery<{
         id: string;
         name: string;
         contact_name: string | null;
@@ -63,7 +63,7 @@ export async function GET(
       }>("SELECT id, name, contact_name, email, is_active, created_at FROM clients WHERE user_id = $1 ORDER BY name", [
         userId,
       ]),
-      query<{
+      adminQuery<{
         id: string;
         name: string;
         client_id: string;
@@ -74,7 +74,7 @@ export async function GET(
          FROM projects p WHERE p.user_id = $1 ORDER BY p.created_at DESC`,
         [userId]
       ),
-      query<{
+      adminQuery<{
         id: string;
         description: string;
         date: string;
@@ -87,7 +87,7 @@ export async function GET(
          FROM time_entries WHERE user_id = $1 ORDER BY date DESC, created_at DESC LIMIT 20`,
         [userId]
       ),
-      query<{
+      adminQuery<{
         id: string;
         created_at: string;
         expires_at: string;
