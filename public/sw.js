@@ -7,17 +7,32 @@
  *  - Web Push: `push` shows the notification; `notificationclick` focuses/opens.
  * Bump CACHE_VERSION to invalidate old caches on deploy.
  */
-const CACHE_VERSION = "clockbill-v3";
+const CACHE_VERSION = "clockbill-v4";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const PAGE_CACHE = `${CACHE_VERSION}-pages`;
 const OFFLINE_URL = "/offline";
 
 const PRECACHE = [OFFLINE_URL, "/favicon.svg", "/web-app-manifest-192x192.png"];
 
+const precache = () => caches.open(STATIC_CACHE).then((cache) => cache.addAll(PRECACHE));
+
+// Store only successful responses: a cached 5xx would be served until the next
+// CACHE_VERSION bump.
+function cacheIfOk(cacheName, request, response) {
+  if (!response.ok) return;
+  const copy = response.clone();
+  caches.open(cacheName).then((cache) => cache.put(request, copy));
+}
+
+// For English users /offline is precached through a redirect, and browsers refuse
+// a redirected response for a navigation, so hand over a clean copy.
+async function offlinePage() {
+  const page = await caches.match(OFFLINE_URL);
+  return page?.redirected ? new Response(page.body, { headers: page.headers }) : page;
+}
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(STATIC_CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting())
-  );
+  event.waitUntil(precache().then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
@@ -48,13 +63,12 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(PAGE_CACHE).then((cache) => cache.put(request, copy));
+          cacheIfOk(PAGE_CACHE, request, response);
           return response;
         })
         .catch(async () => {
           const cached = await caches.match(request);
-          return cached || caches.match(OFFLINE_URL);
+          return cached || offlinePage();
         })
     );
     return;
@@ -71,8 +85,7 @@ self.addEventListener("fetch", (event) => {
         (cached) =>
           cached ||
           fetch(request).then((response) => {
-            const copy = response.clone();
-            caches.open(STATIC_CACHE).then((cache) => cache.put(request, copy));
+            cacheIfOk(STATIC_CACHE, request, response);
             return response;
           })
       )
@@ -82,11 +95,16 @@ self.addEventListener("fetch", (event) => {
 
 // Allow the page to trigger an immediate activation after an update, and to
 // purge cached navigations/assets on logout (so a shared device doesn't keep a
-// previous user's cached app shell).
+// previous user's cached app shell). The offline page is restored right away.
 self.addEventListener("message", (event) => {
   if (event.data === "SKIP_WAITING") self.skipWaiting();
   if (event.data === "CLEAR_CACHE") {
-    event.waitUntil(caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))));
+    event.waitUntil(
+      caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+        .then(precache)
+    );
   }
 });
 

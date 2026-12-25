@@ -1,9 +1,13 @@
 import { z } from "zod";
+import { MAX_MONEY } from "./entries";
 
 export type RateKind = "hourly" | "item";
 export type BillingKind = "hourly" | "item";
 
 export interface ClientRateInput {
+  /** Existing row id. Sent back on save so the row is updated in place, keeping
+   *  the tasks / work templates that reference it attached. */
+  id?: string;
   kind: RateKind;
   name: string;
   rate: number;
@@ -19,9 +23,10 @@ export interface ClientRate extends ClientRateInput {
 
 /** One rate/item row as accepted from the client on a client save. */
 export const clientRateSchema: z.ZodType<ClientRateInput> = z.object({
+  id: z.string().trim().min(1).max(100).optional(),
   kind: z.enum(["hourly", "item"]),
   name: z.string().trim().min(1, "יש להזין שם לתעריף").max(100, "שם התעריף ארוך מדי"),
-  rate: z.number().min(0, "התעריף לא יכול להיות שלילי"),
+  rate: z.number().min(0, "התעריף לא יכול להיות שלילי").max(MAX_MONEY, "התעריף גבוה מדי"),
   isDefault: z.boolean(),
   unit: z.string().trim().max(30, "שם היחידה ארוך מדי").nullish(),
   projectId: z.string().trim().max(100).nullish(),
@@ -36,7 +41,7 @@ export const clientRatesSchema = z.array(clientRateSchema).max(100, "יותר מ
  */
 export const addClientItemSchema = z.object({
   name: z.string({ message: "נא להזין שם פריט" }).trim().min(1, "נא להזין שם פריט").max(100, "שם הפריט ארוך מדי"),
-  rate: z.number({ message: "נא להזין מחיר ליחידה" }).min(0, "המחיר לא יכול להיות שלילי"),
+  rate: z.number({ message: "נא להזין מחיר ליחידה" }).min(0, "המחיר לא יכול להיות שלילי").max(MAX_MONEY, "המחיר גבוה מדי"),
   unit: z.string().trim().max(30, "שם היחידה ארוך מדי").nullish(),
 });
 
@@ -66,6 +71,7 @@ export function cleanClientRates(rates: ClientRateInput[]): ClientRateInput[] {
   const base = rates
     .filter((r) => r.name.trim() !== "")
     .map((r) => ({
+      ...(r.id ? { id: r.id } : {}),
       kind: r.kind,
       name: r.name.trim(),
       rate: r.rate,

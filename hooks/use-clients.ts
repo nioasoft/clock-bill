@@ -16,17 +16,14 @@
 
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
-
-const PUBLIC_ROUTES = ["/", "/login", "/register", "/forgot-password", "/reset-password"];
+import { isPublicPath } from "@/hooks/public-routes";
 
 export const clientsQueryKey = ["clients"] as const;
 export const projectsQueryKey = ["projects"] as const;
 
 function useIsPublicRoute(): boolean {
   const pathname = usePathname();
-  return PUBLIC_ROUTES.some((route) =>
-    route === "/" ? pathname === "/" : pathname.startsWith(route)
-  );
+  return isPublicPath(pathname);
 }
 
 async function fetchList<T>(url: string, field: "clients" | "projects"): Promise<T[]> {

@@ -1,9 +1,11 @@
 import { createLogger } from "@/lib/logger";
 const logger = createLogger("api:charge-documents:id:send");
 import { NextRequest, NextResponse } from "next/server";
+import { logAuditEvent } from "@/lib/audit";
 import { getUser } from "@/lib/auth";
 import { sendEmail } from "@/lib/email";
 import { chargeDocumentEmail, resolveReplyTo } from "@/lib/emails/charge-document";
+import { formatEmailDate } from "@/lib/emails/payment-reminder";
 import { generatePublicToken, publicLinkExpiry } from "@/lib/public-token";
 import { formatCurrency } from "@/lib/currency";
 import { documentMoney, type DiscountType } from "@/lib/charge-documents";
@@ -33,7 +35,7 @@ export async function POST(_request: NextRequest, ctx: Ctx) {
     // Load the document + client email + the document/client language settings.
     const docRes = await query(
       `SELECT d.id, d.doc_number, d.status, d.currency, d.total, d.vat_rate_snapshot,
-              d.discount_type, d.discount_value,
+              d.discount_type, d.discount_value, d.due_date::text AS due_date,
               d.document_language,
               c.name AS client_name, c.email AS client_email, c.document_language AS client_doc_language
          FROM charge_documents d
@@ -48,6 +50,7 @@ export async function POST(_request: NextRequest, ctx: Ctx) {
       id: string; doc_number: number; status: string; currency: string; total: number | null;
       vat_rate_snapshot: number | null; document_language: string | null;
       discount_type: DiscountType | null; discount_value: number | null;
+      due_date: string | null;
       client_name: string; client_email: string | null; client_doc_language: string | null;
     };
 
@@ -107,6 +110,7 @@ export async function POST(_request: NextRequest, ctx: Ctx) {
       clientName: doc.client_name,
       docNumber: doc.doc_number,
       amountLabel,
+      dueLabel: doc.due_date ? formatEmailDate(doc.due_date, docLocale) : null,
       url,
     });
 
@@ -137,12 +141,13 @@ export async function POST(_request: NextRequest, ctx: Ctx) {
     await query(`UPDATE charge_documents SET last_sent_at = NOW(), sent_to_email = $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`, [to, id, user.id]);
 
     // Append-only audit row (privileged path — the tenant role cannot write audit_events).
-    const { adminQuery } = await import("@/lib/db");
-    await adminQuery(
-      `INSERT INTO audit_events (id, actor_id, action, target_type, target_id, metadata)
-       VALUES (gen_random_uuid()::text, $1, 'charge_document.sent', 'charge_document', $2, $3)`,
-      [user.id, id, JSON.stringify({ to, docNumber: doc.doc_number, expiresAt: expiresAt.toISOString() })]
-    );
+    await logAuditEvent({
+      actorId: user.id,
+      action: "charge_document.sent",
+      targetType: "charge_document",
+      targetId: id,
+      metadata: { to, docNumber: doc.doc_number, expiresAt: expiresAt.toISOString() },
+    });
 
     return NextResponse.json({
       success: true,
@@ -164,7 +169,7 @@ export async function DELETE(_request: NextRequest, ctx: Ctx) {
       return NextResponse.json({ success: false, error_code: "UNAUTHORIZED", message: "לא מחובר" }, { status: 401 });
     }
     const { id } = await ctx.params;
-    const { query, adminQuery } = await import("@/lib/db");
+    const { query } = await import("@/lib/db");
     const revoked = await query(
       `UPDATE charge_documents
           SET public_token = NULL, public_token_expires_at = NULL, updated_at = NOW()
@@ -176,11 +181,13 @@ export async function DELETE(_request: NextRequest, ctx: Ctx) {
       return NextResponse.json({ success: false, error_code: "DOCUMENT_NOT_FOUND", message: "תעודה לא נמצאה" }, { status: 404 });
     }
 
-    await adminQuery(
-      `INSERT INTO audit_events (id, actor_id, action, target_type, target_id, metadata)
-       VALUES (gen_random_uuid()::text, $1, 'charge_document.link_revoked', 'charge_document', $2, $3)`,
-      [user.id, id, JSON.stringify({ docNumber: revoked.rows[0].doc_number })]
-    );
+    await logAuditEvent({
+      actorId: user.id,
+      action: "charge_document.link_revoked",
+      targetType: "charge_document",
+      targetId: id,
+      metadata: { docNumber: revoked.rows[0].doc_number },
+    });
 
     return NextResponse.json({ success: true });
   } catch (error) {

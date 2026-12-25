@@ -1,6 +1,7 @@
 import { createLogger } from "@/lib/logger";
 const logger = createLogger("api:projects:id:duplicate");
 import { NextRequest, NextResponse } from "next/server";
+import { appToday } from "@/lib/dates";
 import { getUser } from "@/lib/auth";
 
 /**
@@ -14,12 +15,12 @@ import { getUser } from "@/lib/auth";
  * @param existingNames All names matching "X (העתק%" already owned by the user
  * @returns The first free copy name in the sequence
  */
-function nextCopyName(baseName: string, existingNames: ReadonlySet<string>): string {
+function nextCopyName(baseName: string, existingNames: ReadonlySet<string>, label: string): string {
   let suffix = 1;
-  let candidate = `${baseName} (העתק)`;
+  let candidate = `${baseName} (${label})`;
   while (existingNames.has(candidate)) {
     suffix++;
-    candidate = `${baseName} (העתק ${suffix})`;
+    candidate = `${baseName} (${label} ${suffix})`;
   }
   return candidate;
 }
@@ -61,12 +62,13 @@ export async function POST(
         fixed_monthly_fee: number | null;
         fixed_monthly_start_date: string | null;
         fixed_monthly_end_date: string | null;
+        billing_rounding: string | null;
         notes: string | null;
       }>(
         `SELECT p.id, p.name, p.client_id, c.name as client_name,
                 p.status, p.start_date, p.end_date,
-                p.fixed_monthly_enabled, p.fixed_monthly_fee, p.fixed_monthly_start_date, p.fixed_monthly_end_date,
-                p.notes
+                p.fixed_monthly_enabled, p.fixed_monthly_fee, p.fixed_monthly_start_date::text, p.fixed_monthly_end_date::text,
+                p.billing_rounding, p.notes
          FROM projects p
          JOIN clients c ON p.client_id = c.id
          WHERE p.id = $1 AND p.user_id = $2`,
@@ -80,7 +82,7 @@ export async function POST(
       const original = originalResult.rows[0];
 
       const { getLockedClientIds } = await import("@/lib/plan-guard");
-      if ((await getLockedClientIds(user.id)).has(original.client_id)) {
+      if ((await getLockedClientIds(user.id, client)).has(original.client_id)) {
         return { notFound: false as const, planLocked: true as const };
       }
 
@@ -88,8 +90,13 @@ export async function POST(
       // query, then compute the next free suffix in JS (no per-candidate query).
       // Escape LIKE wildcards in the base name so the prefix matches literally;
       // exact membership is verified in JS, so the LIKE only needs to be a superset.
+      const profile = await client.query<{ locale: string | null }>(
+        `SELECT locale FROM user_profiles WHERE user_id = $1`,
+        [user.id]
+      );
+      const copyLabel = profile.rows[0]?.locale === "en" ? "copy" : "העתק";
       const likePattern =
-        `${original.name.replace(/([\\%_])/g, "\\$1")} (העתק%`;
+        `${original.name.replace(/([\\%_])/g, "\\$1")} (${copyLabel}%`;
       const existingResult = await client.query<{ name: string }>(
         `SELECT name FROM projects WHERE user_id = $1 AND name LIKE $2 ESCAPE '\\'`,
         [user.id, likePattern]
@@ -98,7 +105,16 @@ export async function POST(
 
       // Generate a new name with "(העתק)" suffix (matching the original
       // sequential collision scheme: "(העתק)", "(העתק 2)", "(העתק 3)", …)
-      const newName = nextCopyName(original.name, existingNames);
+      const newName = nextCopyName(original.name, existingNames, copyLabel);
+
+      // The copy charges from today; the original's past months aren't its own.
+      const today = appToday();
+      const feeStart = original.fixed_monthly_start_date && original.fixed_monthly_start_date > today
+        ? original.fixed_monthly_start_date
+        : today;
+      const feeEnd = original.fixed_monthly_end_date && original.fixed_monthly_end_date >= feeStart
+        ? original.fixed_monthly_end_date
+        : null;
 
       // Insert the duplicated project (with active status and cleared dates),
       // returning the generated id + created_at so no re-SELECT is needed.
@@ -106,9 +122,9 @@ export async function POST(
         `INSERT INTO projects (
           id, user_id, client_id, name, status, start_date, end_date,
           fixed_monthly_enabled, fixed_monthly_fee, fixed_monthly_start_date, fixed_monthly_end_date,
-          notes
+          notes, billing_rounding
         )
-         VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          RETURNING id, created_at`,
         [
           user.id,
@@ -119,9 +135,10 @@ export async function POST(
           null,
           original.fixed_monthly_enabled,
           original.fixed_monthly_fee,
-          original.fixed_monthly_start_date,
-          original.fixed_monthly_end_date,
+          original.fixed_monthly_enabled ? feeStart : null,
+          original.fixed_monthly_enabled ? feeEnd : null,
           original.notes,
+          original.billing_rounding,
         ]
       );
 

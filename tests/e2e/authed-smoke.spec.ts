@@ -7,7 +7,7 @@ import { STR } from "./i18n-strings";
  *   1. Logs in through the real /en/login form.
  *   2. Asserts the English dashboard chrome (sidebar "Dashboard"/"Settings",
  *      "Welcome!") with html[dir="ltr"] and the sidebar on the LEFT.
- *   3. Uses the in-sidebar locale switcher to flip to Hebrew, then asserts
+ *   3. Uses the language setting (Settings → Appearance) to flip to Hebrew, then asserts
  *      /dashboard (prefix dropped), rtl, and the Hebrew sidebar.
  *
  * Selectors prefer roles/translated text from the catalogs so they survive
@@ -51,10 +51,12 @@ test.describe("authed i18n smoke", () => {
     expect(box).not.toBeNull();
     expect(box!.x).toBeLessThan(80);
 
-    // --- 3. Switch to Hebrew via the sidebar switcher ---------------------
-    await page.getByRole("button", { name: STR.en.switcherHe }).click();
+    // --- 3. Switch to Hebrew via Settings → Appearance → Display -----------
+    await page.goto("/en/settings?tab=appearance");
+    await page.locator("#interfaceLanguage").click();
+    await page.getByRole("option", { name: STR.en.switcherHe }).click();
 
-    await page.waitForURL(/\/dashboard$/, { timeout: 30_000 });
+    await page.waitForURL((url) => url.pathname === "/settings", { timeout: 30_000 });
     await expect(page).not.toHaveURL(/\/en\//);
     await expect(page.locator("html")).toHaveAttribute("lang", "he");
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");

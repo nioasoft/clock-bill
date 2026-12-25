@@ -111,4 +111,11 @@ runner.test('calcHourlyAmount: summing rounded lines stays exact', () => {
   assertEqual(sumMoney(lines), 474.99);
 });
 
+runner.test('roundMoney: exact half-cents round up at any magnitude', () => {
+  assertEqual(roundMoney(1.005), 1.01);
+  assertEqual(roundMoney(8.575), 8.58);
+  assertEqual(roundMoney(18.045), 18.05);
+  assertEqual(roundMoney(12345.675), 12345.68);
+});
+
 runner.run().then((ok) => process.exit(ok ? 0 : 1));

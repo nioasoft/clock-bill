@@ -7,6 +7,9 @@ const eslintConfig = defineConfig([
   ...nextTs,
   {
     rules: {
+      // Pages here fetch in effects and reset local state when inputs change; the
+      // rule flags that whole pattern. The bug-catching hook rules stay on.
+      "react-hooks/set-state-in-effect": "off",
       // Allow intentionally-unused identifiers when prefixed with `_`
       // (unused fn args like an unread `request`, destructured placeholders,
       // and caught-but-unused errors). Anything else still warns.

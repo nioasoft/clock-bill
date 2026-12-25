@@ -25,6 +25,7 @@ import { ClockFaceMarks } from "@/components/ui/thematic-elements";
 import { brandName } from "@/lib/brand";
 import { BrandMark } from "@/components/brand-mark";
 import { TrialPill } from "@/components/trial-pill";
+import { clearDeviceSession } from "@/lib/push-client";
 
 const iconMap = { Home, Clock: Gauge, Users, FolderKanban, FileText, MessageSquare, Settings, Shield } as const;
 
@@ -71,8 +72,8 @@ export function Sidebar({
       const data = await response.json();
 
       if (data.success) {
-        // Purge the SW cache so a shared device keeps no cached app shell.
-        navigator.serviceWorker?.controller?.postMessage("CLEAR_CACHE");
+        // A shared device must keep no cached pages or push alerts.
+        clearDeviceSession();
         router.push("/login");
         router.refresh();
       } else {

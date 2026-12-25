@@ -2,10 +2,16 @@ import { createLogger } from "@/lib/logger";
 const logger = createLogger("api:reports:excel");
 import { NextRequest, NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
+import { isCalendarDate } from "@/lib/schemas/dates";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { calculateFixedMonthlyCharges } from "@/lib/fixed-charges";
-import { addMoney, applyPercentDiscount, calcHourlyAmount, calcItemAmount } from "@/lib/money";
+import { loadRecurringFees, recurringCharges } from "@/lib/recurring-fees";
+import { addMoney, roundMoney } from "@/lib/money";
+import { EFFECTIVE_RATE_SQL, PROFILE_JOIN_SQL, RETAINER_MINUTES_SQL, isChargeable, priceEntry } from "@/lib/entry-pricing";
+import { resolveRounding } from "@/lib/rounding";
 import ExcelJS from "exceljs";
+
+// Numbers are written as numeric cells so the accountant can SUM them.
+const AMOUNT_FORMAT = "#,##0.00";
 
 /**
  * GET /api/reports/excel
@@ -32,6 +38,9 @@ export async function GET(request: NextRequest) {
     const projectId = searchParams.get("projectId");
     const startDate = searchParams.get("startDate");
     const endDate = searchParams.get("endDate");
+    if ([startDate, endDate].some((d) => d && !isCalendarDate(d))) {
+      return NextResponse.json({ success: false, error_code: "INVALID_DATE", message: "תאריך לא תקין" }, { status: 400 });
+    }
     const includeFixedCharges = searchParams.get("includeFixedCharges") !== "0";
     const locale = searchParams.get("locale") === "en" ? "en" : "he";
 
@@ -71,6 +80,7 @@ export async function GET(request: NextRequest) {
             yes: "Yes",
             no: "No",
             fixedMonthlyType: "Fixed Monthly Charge",
+            retainerType: "Monthly Retainer",
             totalEntries: "Total Entries",
             totalHours: "Total Hours",
             totalMinutes: "Total Minutes",
@@ -117,6 +127,7 @@ export async function GET(request: NextRequest) {
             yes: "כן",
             no: "לא",
             fixedMonthlyType: "חיוב קבוע חודשי",
+            retainerType: "ריטיינר חודשי",
             totalEntries: "סה״כ רשומות",
             totalHours: "סה״כ שעות",
             totalMinutes: "סה״כ דקות",
@@ -143,6 +154,7 @@ export async function GET(request: NextRequest) {
         te.tags,
         te.notes,
         te.is_billable,
+        te.written_off_at,
         te.created_at,
         te.billing_kind,
         te.rate,
@@ -150,7 +162,11 @@ export async function GET(request: NextRequest) {
         te.quantity,
         te.discount_percent,
         p.name as project_name,
-        c.default_rate as hourly_rate,
+        p.billing_rounding as project_rounding,
+        c.billing_rounding as client_rounding,
+        up.default_billing_rounding as profile_rounding,
+        ${EFFECTIVE_RATE_SQL} as effective_rate,
+        ${RETAINER_MINUTES_SQL} as retainer_minutes,
         c.currency,
         c.name as client_name,
         c.id as client_id,
@@ -161,6 +177,7 @@ export async function GET(request: NextRequest) {
       FROM time_entries te
       JOIN projects p ON te.project_id = p.id
       JOIN clients c ON p.client_id = c.id
+      ${PROFILE_JOIN_SQL}
       WHERE te.user_id = $1
     `;
     const queryParams: (string | number | boolean | null)[] = [user.id];
@@ -193,55 +210,9 @@ export async function GET(request: NextRequest) {
     // Hard cap so a huge dataset can't be streamed into ExcelJS unbounded.
     queryText += ` ORDER BY te.date DESC, te.created_at DESC LIMIT 50000`;
 
-    // Build the (optional) fixed-monthly-projects query up front so the entries
-    // query and the fixed-projects query run inside ONE transaction (one RLS
-    // bind / round-trip set) instead of two serial ones.
+    // Entries and monthly fees share one transaction (one RLS bind).
     const includeFixed = Boolean(includeFixedCharges && startDate && endDate);
-    let fixedProjectsQuery = "";
-    let fixedProjectsParams: (string | number | boolean | null)[] = [];
-    if (includeFixed) {
-      fixedProjectsQuery = `
-        SELECT
-          p.id as project_id,
-          p.name as project_name,
-          c.id as client_id,
-          c.name as client_name,
-          c.currency,
-          p.fixed_monthly_fee,
-          p.fixed_monthly_start_date,
-          p.fixed_monthly_end_date
-        FROM projects p
-        JOIN clients c ON p.client_id = c.id
-        WHERE p.user_id = $1
-          AND p.fixed_monthly_enabled = TRUE
-          AND COALESCE(p.fixed_monthly_fee, 0) > 0
-      `;
-      fixedProjectsParams = [user.id];
-      let fixedParamIndex = 2;
-      if (clientId) {
-        fixedProjectsQuery += ` AND c.id = $${fixedParamIndex}`;
-        fixedProjectsParams.push(clientId);
-        fixedParamIndex++;
-      }
-      if (projectId) {
-        fixedProjectsQuery += ` AND p.id = $${fixedParamIndex}`;
-        fixedProjectsParams.push(projectId);
-        fixedParamIndex++;
-      }
-    }
-
-    type FixedProjectRow = {
-      project_id: string;
-      project_name: string;
-      client_id: string;
-      client_name: string;
-      currency: string;
-      fixed_monthly_fee: number;
-      fixed_monthly_start_date: string | null;
-      fixed_monthly_end_date: string | null;
-    };
-
-    const { entryRows, fixedRows } = await withTransaction(async (client) => {
+    const { entryRows, fees } = await withTransaction(async (client) => {
       const entriesRes = await client.query<{
         id: string;
         project_id: string;
@@ -253,6 +224,7 @@ export async function GET(request: NextRequest) {
         tags: unknown;
         notes: string | null;
         is_billable: boolean;
+        written_off_at: string | null;
         created_at: string;
         billing_kind: string | null;
         rate: number | null;
@@ -260,7 +232,11 @@ export async function GET(request: NextRequest) {
         quantity: number | null;
         discount_percent: number | null;
         project_name: string;
-        hourly_rate: number | null;
+        effective_rate: number | null;
+        retainer_minutes: number | null;
+        project_rounding: string | null;
+        client_rounding: string | null;
+        profile_rounding: string | null;
         currency: string;
         client_name: string;
         client_id: string;
@@ -269,13 +245,29 @@ export async function GET(request: NextRequest) {
         client_phone: string | null;
         client_address: string | null;
       }>(queryText, queryParams);
-      const fixedRes = includeFixed
-        ? await client.query<FixedProjectRow>(fixedProjectsQuery, fixedProjectsParams)
-        : { rows: [] as FixedProjectRow[] };
-      return { entryRows: entriesRes.rows, fixedRows: fixedRes.rows };
+      const fees = includeFixed
+        ? await loadRecurringFees(client, { userId: user.id, clientId, projectId })
+        : [];
+      return { entryRows: entriesRes.rows, fees };
     });
 
-    const result = { rows: entryRows };
+    const result = {
+      rows: entryRows.map((entry) => ({
+        ...entry,
+        // Non-billable and written-off work keeps its hours but is worth nothing.
+        amount: isChargeable(entry)
+          ? priceEntry({
+              billingKind: entry.billing_kind,
+              duration: entry.duration,
+              quantity: entry.quantity,
+              rate: entry.effective_rate,
+              billingRounding: resolveRounding(entry.project_rounding, entry.client_rounding, entry.profile_rounding),
+              discountPercent: entry.discount_percent,
+              retainerMinutes: entry.retainer_minutes,
+            }).amount
+          : 0,
+      })),
+    };
 
     const workbook = new ExcelJS.Workbook();
     workbook.creator = L.creator;
@@ -290,11 +282,11 @@ export async function GET(request: NextRequest) {
       { header: L.colRateLabel, key: "rateLabel", width: 18 },
       { header: L.colDescription, key: "description", width: 40 },
       { header: L.colDurationMinutes, key: "durationMinutes", width: 15 },
-      { header: L.colDurationHours, key: "durationHours", width: 15 },
+      { header: L.colDurationHours, key: "durationHours", width: 15, style: { numFmt: AMOUNT_FORMAT } },
       { header: L.colQuantity, key: "quantity", width: 10 },
-      { header: L.colRate, key: "hourlyRate", width: 15 },
+      { header: L.colRate, key: "hourlyRate", width: 15, style: { numFmt: AMOUNT_FORMAT } },
       { header: L.colCurrency, key: "currency", width: 10 },
-      { header: L.colAmount, key: "amount", width: 15 },
+      { header: L.colAmount, key: "amount", width: 15, style: { numFmt: AMOUNT_FORMAT } },
       { header: L.colIsBillable, key: "isBillable", width: 12 },
       { header: L.colTags, key: "tags", width: 20 },
       { header: L.colNotes, key: "notes", width: 30 },
@@ -317,13 +309,7 @@ export async function GET(request: NextRequest) {
       const isItem = entry.billing_kind === "item";
       const durationMinutes = entry.duration;
       const durationHours = durationMinutes / 60;
-      const effectiveRate = entry.rate ?? entry.hourly_rate;
-      const amount = applyPercentDiscount(
-        isItem
-          ? calcItemAmount(entry.quantity, entry.rate)
-          : calcHourlyAmount(durationMinutes, effectiveRate),
-        entry.discount_percent
-      );
+      const amount = entry.amount;
       const currency = entry.currency || "ILS";
 
       totalMinutes += isItem ? 0 : durationMinutes;
@@ -340,11 +326,11 @@ export async function GET(request: NextRequest) {
         rateLabel: entry.rate_label || "",
         description: entry.description,
         durationMinutes: isItem ? "" : durationMinutes,
-        durationHours: isItem ? "" : durationHours.toFixed(2),
+        durationHours: isItem ? "" : roundMoney(durationHours),
         quantity: isItem ? (entry.quantity ?? "") : "",
-        hourlyRate: effectiveRate || "",
+        hourlyRate: entry.effective_rate || "",
         currency,
-        amount: amount > 0 ? amount.toFixed(2) : "",
+        amount: amount > 0 ? amount : "",
         isBillable: entry.is_billable ? L.yes : L.no,
         tags: Array.isArray(entry.tags) ? entry.tags.join(", ") : "",
         notes: entry.notes || "",
@@ -355,23 +341,12 @@ export async function GET(request: NextRequest) {
       row.alignment = { readingOrder: L.readingOrder };
     });
 
-    let fixedCharges: ReturnType<typeof calculateFixedMonthlyCharges> = [];
+    let fixedCharges: ReturnType<typeof recurringCharges> = [];
     const fixedAmounts: Record<string, number> = {};
 
     if (includeFixed && startDate && endDate) {
-      fixedCharges = calculateFixedMonthlyCharges(
-        fixedRows.map((p) => ({
-          projectId: p.project_id,
-          projectName: p.project_name,
-          clientId: p.client_id,
-          clientName: p.client_name,
-          currency: p.currency || "ILS",
-          fixedMonthlyFee: p.fixed_monthly_fee,
-          fixedMonthlyStartDate: p.fixed_monthly_start_date,
-          fixedMonthlyEndDate: p.fixed_monthly_end_date,
-        })),
-        startDate,
-        endDate
+      fixedCharges = recurringCharges(fees, startDate, endDate).map((line) =>
+        line.type === "retainer" ? { ...line, projectId: `retainer:${line.clientId}`, projectName: L.retainerType } : line
       );
 
       fixedCharges.forEach((line) => {
@@ -390,7 +365,7 @@ export async function GET(request: NextRequest) {
         { header: L.colProject, key: "projectName", width: 20 },
         { header: L.colKind, key: "type", width: 18 },
         { header: L.colCurrency, key: "currency", width: 10 },
-        { header: L.colAmount, key: "amount", width: 15 },
+        { header: L.colAmount, key: "amount", width: 15, style: { numFmt: AMOUNT_FORMAT } },
       ];
 
       const fixedHeader = fixedSheet.getRow(1);
@@ -408,9 +383,9 @@ export async function GET(request: NextRequest) {
           month: line.month,
           clientName: line.clientName,
           projectName: line.projectName,
-          type: L.fixedMonthlyType,
+          type: line.type === "retainer" ? L.retainerType : L.fixedMonthlyType,
           currency: line.currency,
-          amount: line.amount.toFixed(2),
+          amount: line.amount,
         });
       });
 
@@ -436,29 +411,29 @@ export async function GET(request: NextRequest) {
     summaryHeaderRow.height = 25;
 
     summarySheet.addRow({ description: L.totalEntries, value: result.rows.length });
-    summarySheet.addRow({ description: L.totalHours, value: (totalMinutes / 60).toFixed(2) });
+    summarySheet.addRow({ description: L.totalHours, value: roundMoney(totalMinutes / 60) });
     summarySheet.addRow({ description: L.totalMinutes, value: totalMinutes });
 
     Object.entries(timeAmounts).forEach(([currency, amount]) => {
       summarySheet.addRow({
         description: L.totalHoursByCurrency(currency),
-        value: amount.toFixed(2),
+        value: amount,
       });
     });
 
     Object.entries(fixedAmounts).forEach(([currency, amount]) => {
       summarySheet.addRow({
         description: L.totalFixedByCurrency(currency),
-        value: amount.toFixed(2),
+        value: amount,
       });
     });
 
     const allCurrencies = new Set([...Object.keys(timeAmounts), ...Object.keys(fixedAmounts)]);
     allCurrencies.forEach((currency) => {
-      const total = (timeAmounts[currency] || 0) + (fixedAmounts[currency] || 0);
+      const total = addMoney(timeAmounts[currency] || 0, fixedAmounts[currency] || 0);
       summarySheet.addRow({
         description: L.grandTotalByCurrency(currency),
-        value: total.toFixed(2),
+        value: total,
       });
     });
 
@@ -480,7 +455,7 @@ export async function GET(request: NextRequest) {
     const clientSummarySheet = workbook.addWorksheet(L.sheetByClient);
     clientSummarySheet.columns = [
       { header: L.colClient, key: "clientName", width: 30 },
-      { header: L.colTotalHours, key: "totalHours", width: 15 },
+      { header: L.colTotalHours, key: "totalHours", width: 15, style: { numFmt: AMOUNT_FORMAT } },
       { header: L.colTotalEntries, key: "totalEntries", width: 15 },
     ];
 
@@ -509,7 +484,7 @@ export async function GET(request: NextRequest) {
       if (client) {
         clientSummarySheet.addRow({
           clientName: client.client_name,
-          totalHours: (data.totalMinutes / 60).toFixed(2),
+          totalHours: roundMoney(data.totalMinutes / 60),
           totalEntries: data.entries,
         });
       }
@@ -529,13 +504,7 @@ export async function GET(request: NextRequest) {
       const label = entry.rate_label || L.emptyLabel;
       const currency = entry.currency || "ILS";
       const key = `${label}|${currency}`;
-      const effectiveRate = entry.rate ?? entry.hourly_rate;
-      const amount = applyPercentDiscount(
-        isItem
-          ? calcItemAmount(entry.quantity, entry.rate)
-          : calcHourlyAmount(entry.duration, effectiveRate),
-        entry.discount_percent
-      );
+      const amount = entry.amount;
       if (!byLabel[key]) {
         byLabel[key] = { label, kind: isItem ? "item" : "hourly", currency, totalMinutes: 0, totalQuantity: 0, totalAmount: 0 };
       }
@@ -549,9 +518,9 @@ export async function GET(request: NextRequest) {
       labelSheet.columns = [
         { header: L.colRateLabel, key: "label", width: 25 },
         { header: L.colKind, key: "kind", width: 10 },
-        { header: L.colMeasure, key: "measure", width: 15 },
+        { header: L.colMeasure, key: "measure", width: 15, style: { numFmt: AMOUNT_FORMAT } },
         { header: L.colCurrency, key: "currency", width: 10 },
-        { header: L.colAmount, key: "amount", width: 15 },
+        { header: L.colAmount, key: "amount", width: 15, style: { numFmt: AMOUNT_FORMAT } },
       ];
       const labelHeader = labelSheet.getRow(1);
       labelHeader.font = { bold: true, size: 12 };
@@ -562,9 +531,9 @@ export async function GET(request: NextRequest) {
         labelSheet.addRow({
           label: l.label,
           kind: l.kind === "item" ? L.kindItem : L.kindHourly,
-          measure: l.kind === "item" ? `${l.totalQuantity} ${L.units}` : (l.totalMinutes / 60).toFixed(2),
+          measure: l.kind === "item" ? `${l.totalQuantity} ${L.units}` : roundMoney(l.totalMinutes / 60),
           currency: l.currency,
-          amount: l.totalAmount.toFixed(2),
+          amount: l.totalAmount,
         });
       });
       labelSheet.eachRow((row: ExcelJS.Row) => {

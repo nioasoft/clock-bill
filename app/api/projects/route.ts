@@ -1,5 +1,7 @@
+import { MAX_MONEY } from "@/lib/schemas/entries";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { appToday } from "@/lib/dates";
 import { getUser } from "@/lib/auth";
 import { parseBody } from "@/lib/api-validation";
 import { createLogger } from "@/lib/logger";
@@ -18,7 +20,7 @@ const createProjectSchema = z.object({
   startDate: z.string().nullish(),
   endDate: z.string().nullish(),
   fixedMonthlyEnabled: z.boolean().nullish(),
-  fixedMonthlyFee: z.number().nullish(),
+  fixedMonthlyFee: z.number().max(MAX_MONEY).nullish(),
   fixedMonthlyStartDate: z.string().nullish(),
   fixedMonthlyEndDate: z.string().nullish(),
   // null/absent => inherit the client's rounding; otherwise overrides it.
@@ -203,7 +205,7 @@ export async function POST(request: NextRequest) {
       if (clientCheck.rows.length === 0) return null;
 
       const { getLockedClientIds } = await import("@/lib/plan-guard");
-      if ((await getLockedClientIds(user.id)).has(clientId)) return { planLocked: true as const };
+      if ((await getLockedClientIds(user.id, client)).has(clientId)) return { planLocked: true as const };
 
       // Insert + read back with client name in one statement (CTE).
       const inserted = await client.query<ProjectRow>(
@@ -211,9 +213,10 @@ export async function POST(request: NextRequest) {
            INSERT INTO projects (
              id, user_id, client_id, name, status, start_date, end_date,
              fixed_monthly_enabled, fixed_monthly_fee, fixed_monthly_start_date, fixed_monthly_end_date,
-             billing_rounding, notes
+             billing_rounding, notes, closed_at
            )
-           VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+           VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+                   CASE WHEN $4 IN ('completed', 'archived') THEN $13::date END)
            RETURNING id, name, client_id, status, start_date, end_date,
                      fixed_monthly_enabled, fixed_monthly_fee, fixed_monthly_start_date,
                      fixed_monthly_end_date, billing_rounding, notes, created_at
@@ -233,6 +236,7 @@ export async function POST(request: NextRequest) {
           fixedMonthlyEnabled ? (fixedMonthlyEndDate || null) : null,
           billingRounding ?? null,
           notes?.trim() || null,
+          appToday(),
         ]
       );
       return inserted.rows[0];

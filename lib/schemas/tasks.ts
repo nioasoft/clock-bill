@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isoDate } from "./dates";
 import { TASK_STATUSES, TASK_PRIORITIES } from "../tasks-types";
 
 const titleField = z
@@ -27,7 +28,7 @@ export const createTaskSchema = z.object({
   title: titleField,
   notes: z.string().max(5000).nullish(),
   priority: priorityField.default("normal"),
-  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "תאריך לא תקין").nullish(),
+  dueDate: isoDate.nullish(),
   tags: tagsField,
 });
 
@@ -39,7 +40,7 @@ export const updateTaskSchema = z.object({
   title: titleField.optional(),
   notes: z.string().max(5000).nullish(),
   priority: priorityField.optional(),
-  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "תאריך לא תקין").nullish(),
+  dueDate: isoDate.nullish(),
   tags: z.array(z.string().trim().min(1).max(50)).max(50).optional(),
 });
 

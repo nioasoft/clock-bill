@@ -6,6 +6,7 @@ import { Link } from "@/src/i18n/navigation";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { CURRENCY_SYMBOLS, formatCurrency } from "@/lib/currency";
 import type { ClientRate } from "@/lib/schemas/rates";
+import { isPaymentTerms } from "@/lib/payment-terms";
 import type { RoundingMode } from "@/lib/rounding";
 
 export type ClientWorkspaceTab = "overview" | "projects" | "billing" | "details";
@@ -31,6 +32,8 @@ export interface WorkspaceClient {
   documentLanguage: string | null;
   vatMode: string | null;
   settlementBillingDay: number | null;
+  retainerStartMonth: string | null;
+  paymentTerms: string | null;
 }
 
 export interface ClientWorkspaceData {
@@ -42,6 +45,8 @@ export interface ClientWorkspaceData {
     paid: number;
     hasOtherCurrency: boolean;
   };
+  /** This month's retainer hours; null when the client isn't on one. */
+  retainer: { includedHours: number | null; usedHours: number; extraHours: number } | null;
   projects: Array<{
     id: string;
     name: string;
@@ -84,6 +89,7 @@ export function ClientWorkspace({
   const t = useTranslations("Clients.workspace");
   const tClients = useTranslations("Clients");
   const tRounding = useTranslations("Rounding");
+  const tTerms = useTranslations("PaymentTerms");
   const locale = useLocale();
   const dateLocale = locale === "en" ? "en-US" : "he-IL";
 
@@ -164,9 +170,9 @@ export function ClientWorkspace({
           ? "createProject"
           : "logWork";
     const nextHref = nextAction === "followPayment"
-      ? `/reports?clientId=${overviewClient.id}`
+      ? `/reports?tab=documents&clientId=${overviewClient.id}`
       : nextAction === "createDocument"
-        ? `/reports?clientId=${overviewClient.id}`
+        ? `/reports?tab=billable&clientId=${overviewClient.id}`
         : nextAction === "createProject"
           ? `/projects?create=true&clientId=${overviewClient.id}`
           : `/entries?new=manual&clientId=${overviewClient.id}`;
@@ -189,6 +195,30 @@ export function ClientWorkspace({
               <MoneyStage icon={ArrowUpLeft} label={t("moneyTrail.paid")} value={formatCurrency(overviewData.money.paid, overviewData.currency, locale)} />
             </dl>
           </section>
+
+          {overviewData.retainer && (
+            <section aria-labelledby="retainer-usage-title" className="rounded-[var(--radius-card)] border border-border p-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 id="retainer-usage-title" className="font-semibold text-foreground">{t("retainerUsage.title")}</h2>
+                <p className="font-mono text-sm tabular-nums text-foreground">
+                  {overviewData.retainer.includedHours
+                    ? t("retainerUsage.used", { used: overviewData.retainer.usedHours.toFixed(1), included: overviewData.retainer.includedHours })
+                    : t("hours", { hours: overviewData.retainer.usedHours.toFixed(1) })}
+                </p>
+              </div>
+              {overviewData.retainer.includedHours ? (
+                <progress
+                  aria-labelledby="retainer-usage-title"
+                  max={overviewData.retainer.includedHours}
+                  value={Math.min(overviewData.retainer.usedHours, overviewData.retainer.includedHours)}
+                  className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted accent-primary"
+                />
+              ) : null}
+              {overviewData.retainer.extraHours > 0 && (
+                <p className="mt-2 text-sm text-warning">{t("retainerUsage.extra", { hours: overviewData.retainer.extraHours.toFixed(1) })}</p>
+              )}
+            </section>
+          )}
 
           <section aria-labelledby="active-projects-title">
             <div className="flex items-center justify-between gap-4 border-b border-border pb-3">
@@ -295,7 +325,8 @@ export function ClientWorkspace({
               <DetailRow label={tClients("billingRoundingLabel")} value={billingClient.billingRounding ? tRounding(billingClient.billingRounding as RoundingMode) : tClients("roundingInherit")} />
               <DetailRow label={tClients("documentLanguageLabel")} value={billingClient.documentLanguage ? tClients(billingClient.documentLanguage === "he" ? "documentLanguageHe" : "documentLanguageEn") : tClients("documentLanguageAuto")} />
               <DetailRow label={tClients("settlementDay")} value={billingClient.settlementBillingDay ? t("dayOfMonth", { day: billingClient.settlementBillingDay }) : tClients("settlementDayNone")} />
-              {billingClient.isRetainer && <DetailRow label={tClients("retainerHeader")} value={tClients("retainerSummary", { hours: billingClient.retainerHours ?? 0, symbol, fee: billingClient.retainerMonthlyFee ?? 0 })} />}
+              {billingClient.isRetainer && <DetailRow label={tClients("retainerHeader")} value={billingClient.retainerHours ? tClients("retainerSummary", { hours: billingClient.retainerHours, symbol, fee: billingClient.retainerMonthlyFee ?? 0 }) : tClients("retainerSummaryUnlimited", { symbol, fee: billingClient.retainerMonthlyFee ?? 0 })} />}
+              <DetailRow label={tClients("paymentTermsLabel")} value={isPaymentTerms(billingClient.paymentTerms) ? tTerms(billingClient.paymentTerms) : tClients("paymentTermsInherit")} />
             </dl>
           </section>
         </div>

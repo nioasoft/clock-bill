@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@/src/i18n/navigation";
 import { useTranslations } from "next-intl";
 import { useTimer } from "@/contexts/timer-context";
@@ -14,6 +14,7 @@ import {
 import { SimpleSelect } from "@/components/ui/simple-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { RatesStatus } from "@/components/rates-status";
 import { readRecentWorkContext } from "@/lib/recent-work-context";
 
 export function TimerStartModal() {
@@ -28,6 +29,8 @@ export function TimerStartModal() {
     setSelectedTask,
     timerTasks,
     timerRates,
+    timerRatesStatus,
+    retryTimerRates,
     selectedRateId,
     setSelectedRateId,
     timerDescription,
@@ -55,23 +58,36 @@ export function TimerStartModal() {
     ? projects.filter((p) => p.clientId === selectedClientId)
     : projects;
 
+  // Prefill from the last timer once per open. Re-applying it whenever the
+  // project is empty would undo the user's switch to another client.
+  const recentAppliedRef = useRef(false);
   useEffect(() => {
-    if (!showTimerModal || selectedProject || projects.length === 0) return;
+    if (!showTimerModal) {
+      recentAppliedRef.current = false;
+      return;
+    }
+    if (recentAppliedRef.current || projects.length === 0) return;
+    recentAppliedRef.current = true;
+    if (selectedProject) return;
     const recent = readRecentWorkContext();
     const project = recent && projects.find((item) => item.id === recent.projectId);
     if (!project) return;
-    queueMicrotask(() => {
-      setSelectedClientId(project.clientId);
-      setSelectedProject(project.id);
-      if (recent.rateId) setSelectedRateId(recent.rateId);
-    });
+    setSelectedClientId(project.clientId);
+    setSelectedProject(project.id);
+    if (recent.rateId) setSelectedRateId(recent.rateId);
   }, [projects, selectedProject, setSelectedProject, setSelectedRateId, showTimerModal]);
 
   const handleClientChange = (clientId: string) => {
     setSelectedClientId(clientId);
     // The previously selected project belongs to another client now.
-    setSelectedProject("");
+    handleProjectChange("");
+  };
+
+  const handleProjectChange = (projectId: string) => {
+    setSelectedProject(projectId);
     setSelectedTask("");
+    // Let the new project's own default rate apply.
+    setSelectedRateId("");
   };
 
   const handleClose = () => {
@@ -79,6 +95,7 @@ export function TimerStartModal() {
     setSelectedClientId("");
     setSelectedProject("");
     setSelectedTask("");
+    setSelectedRateId("");
     setTimerDescription("");
   };
 
@@ -129,7 +146,7 @@ export function TimerStartModal() {
                   <SimpleSelect
                     id="timer-project"
                     value={selectedProject}
-                    onChange={setSelectedProject}
+                    onChange={handleProjectChange}
                     placeholder={t("start.projectPlaceholder")}
                     disabled={startingTimer}
                     options={visibleProjects.map((project) => ({
@@ -168,6 +185,8 @@ export function TimerStartModal() {
                   />
                 </div>
               )}
+
+              <RatesStatus status={timerRatesStatus} onRetry={retryTimerRates} />
 
               {selectedProject && timerRates.length > 0 && (
                 <div>
@@ -219,7 +238,7 @@ export function TimerStartModal() {
                 </Button>
                 <Button
                   onClick={handleStartTimer}
-                  disabled={startingTimer || !selectedProject}
+                  disabled={startingTimer || !selectedProject || timerRatesStatus !== "ready"}
                 >
                   {startingTimer ? t("start.starting") : t("start.startButton")}
                 </Button>

@@ -13,6 +13,18 @@ import { appToday } from "@/lib/dates";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SimpleSelect } from "@/components/ui/simple-select";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { formatDate } from "@/lib/format";
+import { parseDecimalInput } from "./numberInput";
+import { toDateOnly } from "./reportsUrl";
+import { useApiErrorMessage } from "./useApiErrorMessage";
 
 interface PaymentRow {
   id: string;
@@ -47,6 +59,7 @@ export function ChargePaymentsPanel({
   onChanged,
 }: Props) {
   const t = useTranslations("Reports");
+  const apiError = useApiErrorMessage();
   const [state, setState] = useState<State>("loading");
   const [data, setData] = useState<Summary | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -64,6 +77,7 @@ export function ChargePaymentsPanel({
   const [method, setMethod] = useState<PaymentMethod | "">("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<PaymentRow | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -101,15 +115,15 @@ export function ChargePaymentsPanel({
   const editPayment = useCallback((p: PaymentRow) => {
     setEditingId(p.id);
     setAmount(String(p.amount));
-    setPaidAt(p.paid_at.slice(0, 10));
+    setPaidAt(toDateOnly(p.paid_at));
     setMethod(p.method ?? "");
     setNote(p.note ?? "");
   }, []);
 
   const addPayment = useCallback(
     async (overrideAmount?: number) => {
-      const amt = overrideAmount ?? Number(amount);
-      if (!Number.isFinite(amt) || amt <= 0) {
+      const amt = overrideAmount ?? parseDecimalInput(amount);
+      if (amt === null || amt <= 0) {
         showErrorToast(t("payments.invalidAmount"));
         return;
       }
@@ -130,7 +144,7 @@ export function ChargePaymentsPanel({
         );
         const json = await res.json();
         if (!res.ok || !json.success) {
-          showErrorToast(json.message ?? t("payments.saveFailed"));
+          showErrorToast(apiError(json, t("payments.saveFailed")));
           return;
         }
         showSuccessToast(t("payments.saved"));
@@ -143,13 +157,13 @@ export function ChargePaymentsPanel({
         setBusy(false);
       }
     },
-    [amount, paidAt, method, note, documentId, refetch, onChanged, resetForm, t]
+    [amount, paidAt, method, note, documentId, refetch, onChanged, resetForm, apiError, t]
   );
 
   const saveEdit = useCallback(async () => {
     if (!editingId) return;
-    const amt = Number(amount);
-    if (!Number.isFinite(amt) || amt <= 0) {
+    const amt = parseDecimalInput(amount);
+    if (amt === null || amt <= 0) {
       showErrorToast(t("payments.invalidAmount"));
       return;
     }
@@ -170,7 +184,7 @@ export function ChargePaymentsPanel({
       );
       const json = await res.json();
       if (!res.ok || !json.success) {
-        showErrorToast(json.message ?? t("payments.saveFailed"));
+        showErrorToast(apiError(json, t("payments.saveFailed")));
         return;
       }
       showSuccessToast(t("payments.saved"));
@@ -182,7 +196,7 @@ export function ChargePaymentsPanel({
     } finally {
       setBusy(false);
     }
-  }, [editingId, amount, paidAt, method, note, documentId, refetch, onChanged, resetForm, t]);
+  }, [editingId, amount, paidAt, method, note, documentId, refetch, onChanged, resetForm, apiError, t]);
 
   const deletePayment = useCallback(
     async (paymentId: string) => {
@@ -194,19 +208,22 @@ export function ChargePaymentsPanel({
         );
         const json = await res.json();
         if (!res.ok || !json.success) {
-          showErrorToast(json.message ?? t("payments.deleteFailed"));
+          showErrorToast(apiError(json, t("payments.deleteFailed")));
           return;
         }
         showSuccessToast(t("payments.deleted"));
+        // The form may still be editing the payment that no longer exists.
+        if (paymentId === editingId) resetForm();
         refetch();
         onChanged();
       } catch {
         showErrorToast(t("payments.deleteFailed"));
       } finally {
         setBusy(false);
+        setDeleteTarget(null);
       }
     },
-    [documentId, refetch, onChanged, t]
+    [documentId, editingId, resetForm, refetch, onChanged, apiError, t]
   );
 
   // Translate a payment method value to a display label
@@ -350,9 +367,7 @@ export function ChargePaymentsPanel({
                   <bdi>{formatCurrency(p.amount, currency, locale)}</bdi>
                 </span>
                 <span className="ms-2 text-xs text-muted-foreground">
-                  {new Date(p.paid_at).toLocaleDateString(
-                    locale === "he" ? "he-IL" : "en-US"
-                  )}{" "}
+                  {formatDate(toDateOnly(p.paid_at), undefined, locale)}{" "}
                   · {methodLabel(p.method)}
                   {p.note ? ` · ${p.note}` : ""}
                 </span>
@@ -369,7 +384,7 @@ export function ChargePaymentsPanel({
                 <Button
                   variant="ghost"
                   disabled={busy}
-                  onClick={() => void deletePayment(p.id)}
+                  onClick={() => setDeleteTarget(p)}
                   className="min-h-[44px] text-destructive hover:text-destructive"
                 >
                   {t("actions.delete")}
@@ -379,6 +394,34 @@ export function ChargePaymentsPanel({
           ))}
         </ul>
       )}
+
+      <Dialog open={deleteTarget !== null} onOpenChange={(open) => !open && !busy && setDeleteTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("payments.deleteTitle")}</DialogTitle>
+            <DialogDescription>
+              {deleteTarget &&
+                t("payments.deleteBody", {
+                  amount: formatCurrency(deleteTarget.amount, currency, locale),
+                  date: formatDate(toDateOnly(deleteTarget.paid_at), undefined, locale),
+                })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" onClick={() => setDeleteTarget(null)} disabled={busy}>
+              {t("actions.cancel")}
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => deleteTarget && void deletePayment(deleteTarget.id)}
+              disabled={busy}
+              aria-busy={busy}
+            >
+              {busy ? t("actions.working") : t("payments.deleteAction")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

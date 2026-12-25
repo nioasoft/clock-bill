@@ -54,12 +54,10 @@ export function getCurrentUserId(): string | null {
 async function resolveTenantUserId(): Promise<string | null> {
   const ctx = getCurrentUserId();
   if (ctx) return ctx;
-  try {
-    const { getSessionUserId } = await import("@/lib/auth");
-    return await getSessionUserId();
-  } catch {
-    return null;
-  }
+  // A failed session lookup must propagate: treating it as "no user" would run
+  // the query without the RLS binding and return empty data as if it were real.
+  const { getSessionUserId } = await import("@/lib/auth");
+  return getSessionUserId();
 }
 
 /**

@@ -35,5 +35,12 @@ runner.test("missed days: highest reached unsent wins (no stale spam)", () => {
   // day 12, nothing sent -> d11 (highest reached), not d3
   assertEqual(pickDueEmail(12, none), "trial_d11");
 });
+runner.test("highest already sent, earlier ones missed -> null, never backwards", () => {
+  assertEqual(pickDueEmail(18, new Set(["trial_winback"])), null);
+  assertEqual(pickDueEmail(9, new Set(["trial_d7"])), null);
+});
+runner.test("long after the trial (churned subscriber) -> null", () => {
+  assertEqual(pickDueEmail(60, new Set(["trial_d3"])), null);
+});
 
 runner.run();

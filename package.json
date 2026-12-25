@@ -14,57 +14,56 @@
     "db:studio": "drizzle-kit studio",
     "test": "node --import tsx tests/run-tests.ts",
     "test:integration:account-deletion": "node --import tsx tests/integration/account-deletion.test.ts",
+    "test:integration:pricing": "node --import tsx tests/integration/entry-pricing.test.ts",
     "test:format": "node --import tsx tests/unit/format.test.ts",
     "test:validation": "node --import tsx tests/unit/validation.test.ts",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
-    "test:e2e:report": "playwright show-report",
-    "verify:deployment": "node --import tsx scripts/verify-deployment.ts"
+    "test:e2e:report": "playwright show-report"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@polar-sh/better-auth": "^1.8.4",
-    "@polar-sh/sdk": "^0.47.0",
-    "@sentry/nextjs": "^10.66.0",
-    "@tanstack/react-query": "^5.101.2",
-    "@upstash/ratelimit": "^2.0.8",
-    "@upstash/redis": "^1.38.0",
+    "@polar-sh/sdk": "^0.47.1",
+    "@sentry/nextjs": "^10.78.2",
+    "@tanstack/react-query": "^5.108.9",
+    "@upstash/ratelimit": "^2.2.4",
+    "@upstash/redis": "^1.41.1",
     "@vercel/analytics": "^2.0.1",
-    "@vercel/speed-insights": "^2.0.0",
-    "better-auth": "^1.6.23",
+    "@vercel/speed-insights": "^2.1.1",
+    "better-auth": "^1.7.32",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "drizzle-orm": "^0.45.2",
+    "drizzle-orm": "^0.45.4",
     "exceljs": "^4.4.0",
-    "lucide-react": "^1.25.0",
-    "next": "^16.3.6",
-    "next-intl": "^4.13.2",
-    "pg": "^8.22.0",
-    "radix-ui": "^1.6.3",
-    "react": "19.2.7",
-    "react-dom": "19.2.7",
-    "resend": "^6.17.2",
-    "sharp": "^0.35.5",
-    "tailwind-merge": "^3.6.0",
+    "lucide-react": "^1.96.0",
+    "next": "^16.5.3",
+    "next-intl": "^4.17.5",
+    "pg": "^8.23.1",
+    "radix-ui": "^1.9.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "resend": "^6.51.2",
+    "sharp": "^0.35.6",
+    "tailwind-merge": "^3.7.3",
     "web-push": "^3.6.7"
   },
   "optionalDependencies": {
-    "@vercel/blob": "^2.6.1"
+    "@vercel/blob": "^2.9.0"
   },
   "overrides": {
-    "@vercel/cli-config": "0.3.8",
+    "@vercel/cli-config": {
+      "zod": "^4.6.7"
+    },
     "browserslist": "^4.28.7",
     "nanoid": "^3.3.18",
     "esbuild": "0.25.12",
     "postcss": "8.5.25",
-    "sharp": "^0.35.5",
+    "sharp": "$sharp",
     "tsx": {
       "esbuild": "0.28.1"
-    },
-    "@vercel/cli-config": {
-      "zod": "^4.6.7"
     },
     "undici": "^6.29.1",
     "uuid": "^11.1.1",
@@ -73,23 +72,26 @@
     },
     "@typescript-eslint/typescript-estree": {
       "minimatch": "^11.0.8"
+    },
+    "exceljs": {
+      "unzipper": "^0.12.5"
     }
   },
   "devDependencies": {
-    "@playwright/test": "^1.61.1",
-    "@tailwindcss/postcss": "^4",
-    "@tanstack/react-query-devtools": "^5.101.2",
-    "@types/node": "^26.1.1",
-    "@types/pg": "^8.20.0",
-    "@types/react": "19.2.17",
-    "@types/react-dom": "^19",
+    "@playwright/test": "^1.66.1",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@tanstack/react-query-devtools": "^5.108.9",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@types/web-push": "^3.6.4",
-    "drizzle-kit": "^0.31.10",
-    "eslint": "^9",
-    "eslint-config-next": "16.3.6",
+    "drizzle-kit": "^0.31.11",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "16.5.3",
     "tailwindcss": "^4",
-    "tsx": "^4.23.1",
-    "tw-animate-css": "^1.4.0",
+    "tsx": "^4.23.16",
+    "tw-animate-css": "^1.5.0",
     "typescript": "^6.0.3"
   }
 }

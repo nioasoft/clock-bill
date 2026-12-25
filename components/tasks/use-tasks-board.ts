@@ -54,7 +54,6 @@ export function useTasksBoard(): UseTasksBoardReturn {
 
   // Initial board fetch. `load` sets state synchronously on resolve; that's the
   // intended one-time data load, not a render-driven cascade.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load(); }, [load]);
   useEffect(() => onTimerStopped(() => load()), [onTimerStopped, load]);
   useEffect(() => onTimerStarted(() => load()), [onTimerStarted, load]);
@@ -114,7 +113,15 @@ export function useTasksBoard(): UseTasksBoardReturn {
           catch { showErrorToast(tToasts("moveError")); await load(); }
         });
         pendingStopUnsubRef.current = unsub;
-        handleStopTimer(entryId, { managed: true });
+        // Cancelling the dialog cancels the move: otherwise a later, unrelated
+        // stop of this timer would still move the card.
+        handleStopTimer(entryId, {
+          managed: true,
+          onCancel: () => {
+            unsub();
+            if (pendingStopUnsubRef.current === unsub) pendingStopUnsubRef.current = null;
+          },
+        });
       }
       return;
     }

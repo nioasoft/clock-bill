@@ -42,6 +42,8 @@ export interface PdfChargeDocument {
   total: number;
   notes: string | null;
   issued_at: string;
+  /** Payment due date (YYYY-MM-DD), or null when none was set. */
+  due_date: string | null;
   client_name: string;
   /** VAT rate (%) snapshot, or null when no VAT applies. */
   vat_rate_snapshot: number | null;
@@ -170,6 +172,7 @@ export function PdfChargeDocument({ doc, lines, profile }: PdfChargeDocumentProp
             <div>{t("doc.pdfNumber", { number: doc.doc_number })}</div>
             <div>{t("doc.pdfStatus", { status: t(status.labelKey) })}</div>
             <div>{t("doc.pdfIssueDate", { date: formatDate(doc.issued_at) })}</div>
+            {doc.due_date && <div style={{ fontWeight: 700 }}>{t("doc.pdfDueDate", { date: formatDate(doc.due_date) })}</div>}
             {doc.show_date_range && dateRange && (
               <div>
                 {dateRange.from === dateRange.to
@@ -232,6 +235,7 @@ export function PdfChargeDocument({ doc, lines, profile }: PdfChargeDocumentProp
         </div>
       )}
 
+      <div className="pdf-table-scroll">
       <table className="pdf-table" style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead>
           <tr>
@@ -288,6 +292,7 @@ export function PdfChargeDocument({ doc, lines, profile }: PdfChargeDocumentProp
           })}
         </tbody>
       </table>
+      </div>
 
       {/* Totals block (subtotal / VAT / grand total) — aligned to the amount side. */}
       <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "0.75rem", breakInside: "avoid" }}>

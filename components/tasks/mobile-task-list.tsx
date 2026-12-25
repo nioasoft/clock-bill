@@ -27,7 +27,8 @@ export function MobileTaskList({ board, onCreate }: { board: UseTasksBoardReturn
   );
   const tab = active ?? defaultTab;
 
-  if (state.loading) {
+  // Background refetches keep the current list visible (same as the board).
+  if (state.loading && state.tasks.length === 0) {
     return (
       <div className="space-y-3">
         <div className="h-12 animate-pulse rounded-[var(--radius)] bg-surface" />
@@ -37,7 +38,7 @@ export function MobileTaskList({ board, onCreate }: { board: UseTasksBoardReturn
       </div>
     );
   }
-  if (state.error) {
+  if (state.error && state.tasks.length === 0) {
     return (
       <div className="rounded-[var(--radius-card)] border border-border bg-card p-8 text-center">
         <p className="text-foreground">{t("loadError")}</p>

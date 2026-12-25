@@ -12,6 +12,10 @@
  * session lookup N times — the first call memoizes for the rest of the request.
  */
 import { cache } from "react";
+import { withConnRetry } from "@/lib/db-retry";
+import { createLogger } from "@/lib/logger";
+
+const logger = createLogger("auth:session");
 
 /**
  * User object returned by getUser
@@ -26,7 +30,8 @@ export interface User {
 
 /**
  * Get the current authenticated user from the Better Auth session.
- * Returns null if not authenticated.
+ * Returns null if not authenticated; THROWS if the session could not be checked
+ * (e.g. DB outage), so an outage is a 500 and not a silent logout.
  *
  * This is the single source of identity for every API route's tenant-isolation
  * filter (`WHERE user_id = $`). Keep the returned shape stable.
@@ -36,10 +41,13 @@ async function resolveUser(disableCookieCache: boolean): Promise<User | null> {
     const { headers } = await import("next/headers");
     const { auth } = await import("./auth/better-auth");
 
-    const session = await auth.api.getSession({
-      headers: await headers(),
-      query: disableCookieCache ? { disableCookieCache: true } : undefined,
-    });
+    const requestHeaders = await headers();
+    const session = await withConnRetry(() =>
+      auth.api.getSession({
+        headers: requestHeaders,
+        query: disableCookieCache ? { disableCookieCache: true } : undefined,
+      })
+    );
 
     if (!session?.user) {
       return null;
@@ -60,8 +68,10 @@ async function resolveUser(disableCookieCache: boolean): Promise<User | null> {
       role: sessionUser.role ?? "user",
       name: sessionUser.name ?? null,
     };
-  } catch {
-    return null;
+  } catch (error) {
+    // Next's own control-flow errors (dynamic rendering bailout) carry a digest.
+    if (!(error as { digest?: unknown } | null)?.digest) logger.error("Session lookup failed", error);
+    throw error;
   }
 }
 
@@ -82,37 +92,41 @@ const sessionIdCache = new Map<string, { id: string; exp: number }>();
 /**
  * Resolve just the current user's id from the Better Auth session, for RLS
  * binding inside the DB layer. Returns null when unauthenticated. Cached briefly
- * by session token. Safe outside a request context (returns null, never throws).
+ * by session token. Returns null outside a request context; throws when a session
+ * cookie exists but could not be checked.
  */
 export const getSessionUserId = cache(async (): Promise<string | null> => {
+  let token: string | null;
+  let requestHeaders: Headers;
   try {
     const { cookies, headers } = await import("next/headers");
     const cookieStore = await cookies();
-    const token =
+    requestHeaders = await headers();
+    token =
       cookieStore.get("better-auth.session_token")?.value ??
       cookieStore.get("__Secure-better-auth.session_token")?.value ??
       null;
+  } catch {
+    return null; // no request context (scripts, build)
+  }
 
-    if (!token) return null;
+  if (!token) return null;
 
-    const now = Date.now();
-    const cached = sessionIdCache.get(token);
-    if (cached && cached.exp > now) return cached.id;
+  const now = Date.now();
+  const cached = sessionIdCache.get(token);
+  if (cached && cached.exp > now) return cached.id;
 
-    const { auth } = await import("./auth/better-auth");
-    const session = await auth.api.getSession({ headers: await headers() });
-    const id = session?.user?.id ?? null;
-    if (id) {
-      sessionIdCache.set(token, { id, exp: now + 5000 });
-      if (sessionIdCache.size > 1000) {
-        for (const k of sessionIdCache.keys()) {
-          sessionIdCache.delete(k);
-          if (sessionIdCache.size <= 500) break;
-        }
+  const { auth } = await import("./auth/better-auth");
+  const session = await withConnRetry(() => auth.api.getSession({ headers: requestHeaders }));
+  const id = session?.user?.id ?? null;
+  if (id) {
+    sessionIdCache.set(token, { id, exp: now + 5000 });
+    if (sessionIdCache.size > 1000) {
+      for (const k of sessionIdCache.keys()) {
+        sessionIdCache.delete(k);
+        if (sessionIdCache.size <= 500) break;
       }
     }
-    return id;
-  } catch {
-    return null;
   }
+  return id;
 });

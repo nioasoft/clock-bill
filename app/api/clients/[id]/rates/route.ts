@@ -86,7 +86,7 @@ export async function POST(
       if (owns.rows.length === 0) return { notFound: true as const };
 
       const { getLockedClientIds } = await import("@/lib/plan-guard");
-      if ((await getLockedClientIds(user.id)).has(clientId)) return { planLocked: true as const };
+      if ((await getLockedClientIds(user.id, client)).has(clientId)) return { planLocked: true as const };
 
       // Already defined for this client? Leave it untouched (case-insensitive match).
       const existing = await client.query<{ id: string; name: string; rate: number; unit: string | null }>(

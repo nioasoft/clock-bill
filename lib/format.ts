@@ -20,6 +20,18 @@ function defaultDateFormat(locale: string): DateFormat {
 }
 
 /**
+ * A calendar date ("2026-05-01", or the midnight-UTC ISO string a DATE column
+ * serializes to) names a day, not an instant. Read it as local time, otherwise
+ * viewers west of UTC see the previous day.
+ */
+function parseDisplayDate(value: string): Date {
+  const calendar = /^(\d{4})-(\d{2})-(\d{2})(?:T00:00:00(?:\.000)?Z)?$/.exec(value);
+  return calendar
+    ? new Date(Number(calendar[1]), Number(calendar[2]) - 1, Number(calendar[3]))
+    : new Date(value);
+}
+
+/**
  * Format a date string or Date object according to an explicit format.
  *
  * The numeric patterns (DD/MM/YYYY, MM/DD/YYYY, YYYY-MM-DD) are deterministic
@@ -37,7 +49,7 @@ export function formatDate(
   dateFormat?: DateFormat,
   locale: string = "he"
 ): string {
-  const dateObj = typeof date === "string" ? new Date(date) : date;
+  const dateObj = typeof date === "string" ? parseDisplayDate(date) : date;
 
   if (isNaN(dateObj.getTime())) {
     return "";

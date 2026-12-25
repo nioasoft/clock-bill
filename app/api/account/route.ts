@@ -4,6 +4,8 @@ import { getUser } from "@/lib/auth";
 import { createLogger } from "@/lib/logger";
 import { deleteFile } from "@/lib/storage";
 import { deleteUserDatabaseRows } from "@/lib/user-data-lifecycle";
+import { getPolar } from "@/lib/polar";
+import { cancelPolarBilling, PolarCancellationError, POLAR_CANCELLATION_MESSAGE } from "@/lib/auth/polar-customer";
 
 const logger = createLogger("account:delete");
 
@@ -25,14 +27,29 @@ export async function DELETE() {
     userId = user.id;
     const uid = user.id;
 
+    const profile = await query<{
+      logo_url: string | null;
+      signature_url: string | null;
+      polar_subscription_id: string | null;
+      subscription_status: string | null;
+    }>(
+      `SELECT logo_url, signature_url, polar_subscription_id, subscription_status
+         FROM user_profiles WHERE user_id = $1`,
+      [uid]
+    );
+    const row = profile.rows[0];
+
+    // Billing first: once the rows are gone nothing links the charge to a user.
+    await cancelPolarBilling(
+      uid,
+      row ? { subscriptionId: row.polar_subscription_id, status: row.subscription_status } : null,
+      getPolar
+    );
+
     // Storage is outside the database transaction. Delete the public objects
     // first and fail closed: a successful response must not leave a logo or
     // signature behind after the profile row (and its URLs) is gone.
-    const profile = await query<{ logo_url: string | null; signature_url: string | null }>(
-      `SELECT logo_url, signature_url FROM user_profiles WHERE user_id = $1`,
-      [uid]
-    );
-    const files = [profile.rows[0]?.logo_url, profile.rows[0]?.signature_url].filter(
+    const files = [row?.logo_url, row?.signature_url].filter(
       (url): url is string => Boolean(url)
     );
     await Promise.all(files.map((url) => deleteFile(url)));
@@ -41,20 +58,12 @@ export async function DELETE() {
       await deleteUserDatabaseRows(client, uid);
     });
 
-    // Best-effort: remove the Polar customer (keyed by our user id) so no billing
-    // identity lingers after a GDPR delete. Never fail the deletion on Polar error.
-    try {
-      const { polarEnabled, getPolar } = await import("@/lib/polar");
-      if (polarEnabled) {
-        await getPolar().customers.deleteExternal({ externalId: uid, anonymize: true });
-      }
-    } catch (error) {
-      logger.error("Failed to delete Polar customer on account deletion", error, { userId: uid });
-    }
-
     logger.info("Account permanently deleted", { userId: uid });
     return NextResponse.json({ success: true, message: "החשבון נמחק לצמיתות" });
   } catch (error) {
+    if (error instanceof PolarCancellationError) {
+      return NextResponse.json({ success: false, message: POLAR_CANCELLATION_MESSAGE }, { status: 502 });
+    }
     logger.error("Failed to delete account", error, userId ? { userId } : undefined);
     return NextResponse.json(
       { success: false, message: "שגיאה במחיקת החשבון" },

@@ -21,9 +21,9 @@ export default function TasksPage() {
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("create") === "true") {
       // One-time deep-link handling on mount; safe to set state synchronously here.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setCreating(true);
-      window.history.replaceState(null, "", "/tasks");
+      // Keep the current path, including the /en prefix.
+      window.history.replaceState(null, "", window.location.pathname);
     }
   }, []);
 

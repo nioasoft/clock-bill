@@ -1,7 +1,10 @@
+import { MAX_MONEY } from "@/lib/schemas/entries";
 import { createLogger } from "@/lib/logger";
 const logger = createLogger("api:projects:id");
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { feePausesAfterReopenSql } from "@/lib/recurring-fees";
+import { appToday } from "@/lib/dates";
 import { getUser } from "@/lib/auth";
 import { parseBody } from "@/lib/api-validation";
 
@@ -15,7 +18,7 @@ const updateProjectSchema = z.object({
   startDate: z.string().nullish(),
   endDate: z.string().nullish(),
   fixedMonthlyEnabled: z.boolean().nullish(),
-  fixedMonthlyFee: z.number().nullish(),
+  fixedMonthlyFee: z.number().max(MAX_MONEY).nullish(),
   fixedMonthlyStartDate: z.string().nullish(),
   fixedMonthlyEndDate: z.string().nullish(),
   // Present (incl. null) => set the override (null = inherit client); absent => leave unchanged.
@@ -190,7 +193,7 @@ export async function PUT(
         notes: string | null;
       }>(
         `SELECT client_id, name, status, start_date, end_date,
-                fixed_monthly_enabled, fixed_monthly_fee, fixed_monthly_start_date, fixed_monthly_end_date,
+                fixed_monthly_enabled, fixed_monthly_fee, fixed_monthly_start_date::text, fixed_monthly_end_date::text,
                 billing_rounding, notes
          FROM projects
          WHERE id = $1 AND user_id = $2`,
@@ -202,7 +205,7 @@ export async function PUT(
       }
 
       const { getLockedClientIds } = await import("@/lib/plan-guard");
-      if ((await getLockedClientIds(user.id)).has(currentResult.rows[0].client_id)) {
+      if ((await getLockedClientIds(user.id, client)).has(currentResult.rows[0].client_id)) {
         return { planLocked: true as const };
       }
 
@@ -267,7 +270,10 @@ export async function PUT(
          SET name = $1, status = $2, start_date = $3, end_date = $4,
              fixed_monthly_enabled = $5, fixed_monthly_fee = $6,
              fixed_monthly_start_date = $7, fixed_monthly_end_date = $8,
-             notes = $9, billing_rounding = $10, updated_at = NOW()
+             notes = $9, billing_rounding = $10, updated_at = NOW(),
+             -- A closed project stops charging its fixed fee; reopening resumes it.
+             closed_at = CASE WHEN $2 IN ('completed', 'archived') THEN COALESCE(closed_at, $13::date) END,
+             fee_pauses = CASE WHEN $2 IN ('completed', 'archived') THEN fee_pauses ELSE ${feePausesAfterReopenSql("$13")} END
          WHERE id = $11 AND user_id = $12
          RETURNING id, client_id, name, status, start_date, end_date,
                    fixed_monthly_enabled, fixed_monthly_fee, fixed_monthly_start_date, fixed_monthly_end_date,
@@ -285,6 +291,7 @@ export async function PUT(
           nextBillingRounding,
           projectId,
           user.id,
+          appToday(),
         ]
       );
 
@@ -383,27 +390,43 @@ export async function DELETE(
       );
     }
 
-    const { query } = await import("@/lib/db");
+    const { withTransaction } = await import("@/lib/db");
     const { id: projectId } = await params;
 
-    // Verify project exists and belongs to user before deleting
-    const checkResult = await query<{ exists: boolean }>(
-      `SELECT EXISTS(SELECT 1 FROM projects WHERE id = $1 AND user_id = $2) as exists`,
-      [projectId, user.id]
-    );
+    // Deleting a project cascades to its time entries. Entries inside a charge
+    // document are the record behind it, so such a project can only be archived.
+    // Locking the entries keeps a document from claiming one while we delete.
+    const outcome = await withTransaction(async (client) => {
+      const owned = await client.query(
+        `SELECT id FROM projects WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+        [projectId, user.id]
+      );
+      if (owned.rowCount === 0) return "not_found" as const;
+      const entries = await client.query<{ charge_document_id: string | null }>(
+        `SELECT charge_document_id FROM time_entries WHERE project_id = $1 AND user_id = $2 FOR UPDATE`,
+        [projectId, user.id]
+      );
+      if (entries.rows.some((e) => e.charge_document_id)) return "billed" as const;
+      await client.query(`DELETE FROM projects WHERE id = $1 AND user_id = $2`, [projectId, user.id]);
+      return "deleted" as const;
+    });
 
-    if (!checkResult.rows[0].exists) {
+    if (outcome === "not_found") {
       return NextResponse.json(
         { success: false, error_code: "PROJECT_NOT_FOUND", message: "הפרויקט לא נמצא" },
         { status: 404 }
       );
     }
-
-    // Hard delete - remove the project
-    await query(
-      `DELETE FROM projects WHERE id = $1 AND user_id = $2`,
-      [projectId, user.id]
-    );
+    if (outcome === "billed") {
+      return NextResponse.json(
+        {
+          success: false,
+          error_code: "PROJECT_HAS_BILLED_ENTRIES",
+          message: "לא ניתן למחוק פרויקט עם רשומות שחויבו. אפשר לסמן אותו כהושלם.",
+        },
+        { status: 409 }
+      );
+    }
 
     return NextResponse.json({
       success: true,

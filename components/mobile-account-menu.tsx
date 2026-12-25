@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Link, useRouter } from "@/src/i18n/navigation";
 import { Users, FileText, Settings, LogOut } from "lucide-react";
+import { clearDeviceSession } from "@/lib/push-client";
 import {
   Dialog,
   DialogTrigger,
@@ -46,7 +47,7 @@ export function MobileAccountMenu({ userEmail, userName }: MobileAccountMenuProp
       const response = await fetch("/api/auth/logout", { method: "POST" });
       const data = await response.json();
       if (data.success) {
-        navigator.serviceWorker?.controller?.postMessage("CLEAR_CACHE");
+        clearDeviceSession();
         router.push("/login");
         router.refresh();
       } else {

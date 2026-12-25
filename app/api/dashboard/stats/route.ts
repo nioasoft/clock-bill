@@ -3,9 +3,12 @@ const logger = createLogger("api:dashboard:stats");
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { getUser } from "@/lib/auth";
-import { calculateFixedMonthlyCharges } from "@/lib/fixed-charges";
+import { loadRecurringFees, recurringCharges } from "@/lib/recurring-fees";
 import { addDays, appDateBoundaries } from "@/lib/dates";
-import { roundMoney, addMoney } from "@/lib/money";
+import { addMoney } from "@/lib/money";
+import { formatCurrency } from "@/lib/currency";
+import { CHARGEABLE_SQL, ENTRY_AMOUNT_SQL, PROFILE_JOIN_SQL } from "@/lib/entry-pricing";
+import { REVENUE_ROWS_SQL, revenueByCurrency, type RevenueFigure, type RevenueRow } from "@/lib/dashboard-revenue";
 import { normalizeDashboardConfig } from "@/lib/dashboard-widgets";
 
 /**
@@ -46,7 +49,7 @@ export async function GET(_request: NextRequest) {
       earningsResult,
       recentEntriesResult,
       upcomingDeadlinesResult,
-      fixedProjectsResult,
+      fees,
       monthlyEarningsResult,
       projectHoursResult,
     ] = await Promise.all([
@@ -65,52 +68,18 @@ export async function GET(_request: NextRequest) {
             (SELECT COUNT(*) FROM projects WHERE user_id = $1 AND status = 'active')  AS projects`,
         [userId]
       ),
+      // One row: the profile settings plus revenue per currency and kind.
       query<{
-        hours_total: string;
-        items_total: string;
-        revenue_today_hours: string;
-        revenue_today_items: string;
-        revenue_week_hours: string;
-        revenue_week_items: string;
         default_currency: string | null;
+        locale: string | null;
         dashboard_config: unknown;
+        revenue: RevenueRow[];
       }>(
-        // Revenue split by billing kind (hours vs. items) for each period, so
-        // the dashboard can show any combination as separate cards. Hourly
-        // lines use the per-entry snapshot rate; rows with NULL rate fall back
-        // to the client's CURRENT default hourly rate from client_rates (the
-        // single source of truth — not the legacy clients.default_rate mirror),
-        // so figures agree with the records list. The scan window is widened to
-        // LEAST(month, week) so the week bucket is covered even when the week
-        // started before the 1st. NOTE: today/week buckets are pure time-entry
-        // revenue and deliberately EXCLUDE fixed monthly retainers — a retainer
-        // isn't "earned today"; only the month total folds them in (below).
         `SELECT
-           COALESCE(SUM(CASE WHEN te.date >= $2 AND te.billing_kind IS DISTINCT FROM 'item'
-                THEN (te.duration / 60.0) * COALESCE(te.rate, crd.rate, 0) * (1 - COALESCE(te.discount_percent, 0) / 100.0) ELSE 0 END), 0) AS hours_total,
-           COALESCE(SUM(CASE WHEN te.date >= $2 AND te.billing_kind = 'item'
-                THEN COALESCE(te.quantity, 0) * COALESCE(te.rate, 0) * (1 - COALESCE(te.discount_percent, 0) / 100.0) ELSE 0 END), 0) AS items_total,
-           COALESCE(SUM(CASE WHEN te.date = $3 AND te.billing_kind IS DISTINCT FROM 'item'
-                THEN (te.duration / 60.0) * COALESCE(te.rate, crd.rate, 0) * (1 - COALESCE(te.discount_percent, 0) / 100.0) ELSE 0 END), 0) AS revenue_today_hours,
-           COALESCE(SUM(CASE WHEN te.date = $3 AND te.billing_kind = 'item'
-                THEN COALESCE(te.quantity, 0) * COALESCE(te.rate, 0) * (1 - COALESCE(te.discount_percent, 0) / 100.0) ELSE 0 END), 0) AS revenue_today_items,
-           COALESCE(SUM(CASE WHEN te.date >= $4 AND te.billing_kind IS DISTINCT FROM 'item'
-                THEN (te.duration / 60.0) * COALESCE(te.rate, crd.rate, 0) * (1 - COALESCE(te.discount_percent, 0) / 100.0) ELSE 0 END), 0) AS revenue_week_hours,
-           COALESCE(SUM(CASE WHEN te.date >= $4 AND te.billing_kind = 'item'
-                THEN COALESCE(te.quantity, 0) * COALESCE(te.rate, 0) * (1 - COALESCE(te.discount_percent, 0) / 100.0) ELSE 0 END), 0) AS revenue_week_items,
            (SELECT default_currency FROM user_profiles WHERE user_id = $1) AS default_currency,
-           (SELECT dashboard_config FROM user_profiles WHERE user_id = $1) AS dashboard_config
-         FROM time_entries te
-         JOIN projects p ON te.project_id = p.id
-         LEFT JOIN LATERAL (
-           SELECT cr.rate FROM client_rates cr
-           WHERE cr.client_id = p.client_id AND cr.user_id = $1
-             AND cr.kind = 'hourly' AND cr.is_default
-           LIMIT 1
-         ) crd ON TRUE
-         WHERE te.user_id = $1
-           AND te.date >= LEAST($2::date, $4::date)
-           AND te.is_billable = TRUE`,
+           (SELECT locale FROM user_profiles WHERE user_id = $1) AS locale,
+           (SELECT dashboard_config FROM user_profiles WHERE user_id = $1) AS dashboard_config,
+           ${REVENUE_ROWS_SQL} AS revenue`,
         [userId, startOfMonthStr, today, startOfWeekStr]
       ),
       query<{
@@ -120,27 +89,19 @@ export async function GET(_request: NextRequest) {
         duration: number;
         project_id: string;
         billing_kind: string;
-        amount: string;
+        amount: number;
+        currency: string;
       }>(
         // Running timers (end_time NULL) are excluded — they'd show as 0:00.
-        // `amount` is the billed value of each line so the dashboard can show a
-        // price alongside the duration: item lines use quantity × rate; hourly
-        // (timer) lines use (duration/60) × the per-entry snapshot rate, falling
-        // back to the client's default hourly rate — the same math as the
-        // revenue cards above, so the figures agree.
+        // `amount` is what the line will be billed at, in the client's currency;
+        // 0 for non-billable and written-off work.
         `SELECT te.id, te.description, te.date, te.duration, te.project_id, te.billing_kind,
-                CASE WHEN te.billing_kind = 'item'
-                     THEN COALESCE(te.quantity, 0) * COALESCE(te.rate, 0) * (1 - COALESCE(te.discount_percent, 0) / 100.0)
-                     ELSE (te.duration / 60.0) * COALESCE(te.rate, crd.rate, 0) * (1 - COALESCE(te.discount_percent, 0) / 100.0)
-                END AS amount
+                COALESCE(c.currency, 'ILS') AS currency,
+                (CASE WHEN ${CHARGEABLE_SQL} THEN ${ENTRY_AMOUNT_SQL} ELSE 0 END)::float8 AS amount
          FROM time_entries te
          JOIN projects p ON te.project_id = p.id
-         LEFT JOIN LATERAL (
-           SELECT cr.rate FROM client_rates cr
-           WHERE cr.client_id = p.client_id AND cr.user_id = $1
-             AND cr.kind = 'hourly' AND cr.is_default
-           LIMIT 1
-         ) crd ON TRUE
+         JOIN clients c ON p.client_id = c.id
+         ${PROFILE_JOIN_SQL}
          WHERE te.user_id = $1
            AND NOT (te.start_time IS NOT NULL AND te.end_time IS NULL)
          ORDER BY te.date DESC, te.created_at DESC
@@ -167,56 +128,23 @@ export async function GET(_request: NextRequest) {
          LIMIT 10`,
         [userId, today, thirtyDaysStr]
       ),
-      query<{
-        project_id: string;
-        project_name: string;
-        client_id: string;
-        client_name: string;
-        currency: string;
-        fixed_monthly_fee: number;
-        fixed_monthly_start_date: string | null;
-        fixed_monthly_end_date: string | null;
-      }>(
-        `SELECT
-          p.id as project_id,
-          p.name as project_name,
-          c.id as client_id,
-          c.name as client_name,
-          c.currency,
-          p.fixed_monthly_fee,
-          p.fixed_monthly_start_date,
-          p.fixed_monthly_end_date
-         FROM projects p
-         JOIN clients c ON p.client_id = c.id
-         WHERE p.user_id = $1
-           AND p.fixed_monthly_enabled = TRUE
-           AND COALESCE(p.fixed_monthly_fee, 0) > 0`,
-        [userId]
-      ),
+      loadRecurringFees({ query }, { userId }),
       // Monthly earnings for the chart (last 12 months) — folded in from the old
       // /api/dashboard/earnings-chart endpoint so the dashboard loads in one call.
-      query<{ month: string; total: string }>(
-        // Same billing-kind split as the headline figure so the chart agrees
-        // with the "סך הכנסות" card (counts items, not just hours). Hourly NULL
-        // rates fall back to the client's current default rate from client_rates.
-        `SELECT
-           TO_CHAR(te.date, 'YYYY-MM') as month,
-           COALESCE(SUM(CASE WHEN te.billing_kind = 'item'
-                THEN COALESCE(te.quantity, 0) * COALESCE(te.rate, 0) * (1 - COALESCE(te.discount_percent, 0) / 100.0)
-                ELSE (te.duration / 60.0) * COALESCE(te.rate, crd.rate, 0) * (1 - COALESCE(te.discount_percent, 0) / 100.0) END), 0) as total
+      query<{ month: string; total: number }>(
+        // Default currency only: one axis can't mix currencies.
+        `SELECT TO_CHAR(te.date, 'YYYY-MM') AS month,
+                COALESCE(SUM(${ENTRY_AMOUNT_SQL}), 0)::float8 AS total
          FROM time_entries te
          JOIN projects p ON te.project_id = p.id
-         LEFT JOIN LATERAL (
-           SELECT cr.rate FROM client_rates cr
-           WHERE cr.client_id = p.client_id AND cr.user_id = $1
-             AND cr.kind = 'hourly' AND cr.is_default
-           LIMIT 1
-         ) crd ON TRUE
+         JOIN clients c ON p.client_id = c.id
+         ${PROFILE_JOIN_SQL}
          WHERE te.user_id = $1
-           AND te.is_billable = TRUE
+           AND ${CHARGEABLE_SQL}
+           AND COALESCE(c.currency, 'ILS') = COALESCE(up.default_currency, 'ILS')
            AND te.date >= ($2::date - INTERVAL '11 months')
-         GROUP BY TO_CHAR(te.date, 'YYYY-MM')
-         ORDER BY month ASC`,
+         GROUP BY 1
+         ORDER BY 1`,
         // Window anchored to the app-timezone month start, not CURRENT_DATE — that
         // reads the DB session clock (Neon = UTC) and would disagree with every
         // other boundary in this handler on the 1st of the month before 03:00.
@@ -240,42 +168,18 @@ export async function GET(_request: NextRequest) {
       ),
     ]);
 
-    const fixedCharges = calculateFixedMonthlyCharges(
-      fixedProjectsResult.rows.map((p) => ({
-        projectId: p.project_id,
-        projectName: p.project_name,
-        clientId: p.client_id,
-        clientName: p.client_name,
-        currency: p.currency || "ILS",
-        fixedMonthlyFee: p.fixed_monthly_fee,
-        fixedMonthlyStartDate: p.fixed_monthly_start_date,
-        fixedMonthlyEndDate: p.fixed_monthly_end_date,
-      })),
-      startOfMonthStr,
+    // The whole 12-month chart window; the last month also feeds the cards.
+    const [year, month] = startOfMonthStr.split("-").map(Number);
+    const chartStart = new Date(Date.UTC(year, month - 12, 1)).toISOString().slice(0, 10);
+    const fixedCharges = recurringCharges(
+      // No start date = since it was created; the chart must not invent a year
+      // of income for a project opened this month.
+      fees.map((fee) => ({ ...fee, fixedMonthlyStartDate: fee.fixedMonthlyStartDate ?? fee.createdAt })),
+      chartStart,
       endOfMonthStr
     );
 
-    const fixedEarningsByCurrency = fixedCharges.reduce((acc, line) => {
-      if (!acc[line.currency]) {
-        acc[line.currency] = 0;
-      }
-      acc[line.currency] += line.amount;
-      return acc;
-    }, {} as Record<string, number>);
-
     const userCurrency = earningsResult.rows[0]?.default_currency || 'ILS';
-
-    // Get currency symbol
-    const getCurrencySymbol = (currency: string) => {
-      const symbols: Record<string, string> = {
-        'ILS': '₪',
-        'USD': '$',
-        'USDT': '₮',
-        'BTC': '₿',
-        'ETH': 'Ξ'
-      };
-      return symbols[currency] || currency;
-    };
 
     // Format duration as hours (convert from minutes)
     const formatHours = (minutes: number) => {
@@ -284,22 +188,39 @@ export async function GET(_request: NextRequest) {
       return `${hours}:${mins.toString().padStart(2, '0')}`;
     };
 
-    const fixedEarnings = fixedEarningsByCurrency[userCurrency] || 0;
-    // Fold fixed monthly charges into the hours bucket (a retainer is
-    // time-based work) so hours + items === total exactly.
-    const itemsRevenue = parseFloat(earningsResult.rows[0]?.items_total || '0');
-    const hoursRevenue = parseFloat(earningsResult.rows[0]?.hours_total || '0') + fixedEarnings;
-    const totalEarnings = hoursRevenue + itemsRevenue;
+    const locale = earningsResult.rows[0]?.locale === "en" ? "en" : "he";
+    const money = (amount: number, currency: string = userCurrency) => ({
+      amount,
+      formatted: formatCurrency(amount, currency, locale),
+    });
+    const figure = (f: RevenueFigure) => ({
+      ...money(f.total),
+      byHours: money(f.hours),
+      byItems: money(f.items),
+    });
 
-    // Time-entry revenue for the today/week cards, split by billing kind
-    // (retainers excluded — see the earnings query comment). roundMoney snaps
-    // SUM() float drift to whole cents; addMoney keeps the total clean too.
-    const revenueTodayHours = roundMoney(parseFloat(earningsResult.rows[0]?.revenue_today_hours || '0'));
-    const revenueTodayItems = roundMoney(parseFloat(earningsResult.rows[0]?.revenue_today_items || '0'));
-    const revenueToday = addMoney(revenueTodayHours, revenueTodayItems);
-    const revenueWeekHours = roundMoney(parseFloat(earningsResult.rows[0]?.revenue_week_hours || '0'));
-    const revenueWeekItems = roundMoney(parseFloat(earningsResult.rows[0]?.revenue_week_items || '0'));
-    const revenueWeek = addMoney(revenueWeekHours, revenueWeekItems);
+    const fixedThisMonth: Record<string, number> = {};
+    const earningsByMonth = new Map(monthlyEarningsResult.rows.map((r) => [r.month, r.total]));
+    const thisMonth = startOfMonthStr.slice(0, 7);
+    for (const line of fixedCharges) {
+      if (line.month === thisMonth) {
+        fixedThisMonth[line.currency] = addMoney(fixedThisMonth[line.currency] ?? 0, line.amount);
+      }
+      if (line.currency === userCurrency) {
+        earningsByMonth.set(line.month, addMoney(earningsByMonth.get(line.month) ?? 0, line.amount));
+      }
+    }
+
+    const revenue = revenueByCurrency(earningsResult.rows[0]?.revenue ?? [], fixedThisMonth, userCurrency);
+    const main = revenue.get(userCurrency)!;
+    const otherCurrencies = [...revenue]
+      .filter(([currency]) => currency !== userCurrency)
+      .map(([currency, r]) => ({
+        currency,
+        today: money(r.today.total, currency),
+        week: money(r.week.total, currency),
+        month: money(r.month.total, currency),
+      }));
 
     // Validate/normalize the stored layout server-side — never trust the blob.
     const dashboardConfig = normalizeDashboardConfig(earningsResult.rows[0]?.dashboard_config ?? null);
@@ -313,34 +234,12 @@ export async function GET(_request: NextRequest) {
         today: {
           hours: parseFloat(timeSumsResult.rows[0]?.today || '0') / 60,
           formatted: formatHours(parseFloat(timeSumsResult.rows[0]?.today || '0')),
-          revenue: {
-            amount: revenueToday,
-            formatted: `${getCurrencySymbol(userCurrency)}${revenueToday.toFixed(2)}`,
-            byHours: {
-              amount: revenueTodayHours,
-              formatted: `${getCurrencySymbol(userCurrency)}${revenueTodayHours.toFixed(2)}`
-            },
-            byItems: {
-              amount: revenueTodayItems,
-              formatted: `${getCurrencySymbol(userCurrency)}${revenueTodayItems.toFixed(2)}`
-            }
-          }
+          revenue: figure(main.today)
         },
         week: {
           hours: parseFloat(timeSumsResult.rows[0]?.week || '0') / 60,
           formatted: formatHours(parseFloat(timeSumsResult.rows[0]?.week || '0')),
-          revenue: {
-            amount: revenueWeek,
-            formatted: `${getCurrencySymbol(userCurrency)}${revenueWeek.toFixed(2)}`,
-            byHours: {
-              amount: revenueWeekHours,
-              formatted: `${getCurrencySymbol(userCurrency)}${revenueWeekHours.toFixed(2)}`
-            },
-            byItems: {
-              amount: revenueWeekItems,
-              formatted: `${getCurrencySymbol(userCurrency)}${revenueWeekItems.toFixed(2)}`
-            }
-          }
+          revenue: figure(main.week)
         },
         month: {
           hours: parseFloat(timeSumsResult.rows[0]?.month || '0') / 60,
@@ -348,23 +247,13 @@ export async function GET(_request: NextRequest) {
         },
         clientsCount: parseInt(countsResult.rows[0]?.clients || '0'),
         projectsCount: parseInt(countsResult.rows[0]?.projects || '0'),
-        earnings: {
-          amount: totalEarnings,
-          formatted: `${getCurrencySymbol(userCurrency)}${totalEarnings.toFixed(2)}`,
-          byHours: {
-            amount: hoursRevenue,
-            formatted: `${getCurrencySymbol(userCurrency)}${hoursRevenue.toFixed(2)}`
-          },
-          byItems: {
-            amount: itemsRevenue,
-            formatted: `${getCurrencySymbol(userCurrency)}${itemsRevenue.toFixed(2)}`
-          },
-          currency: userCurrency
-        }
+        earnings: { ...figure(main.month), currency: userCurrency },
+        // Revenue in every currency other than the default one.
+        otherCurrencies
       },
       recentEntries: recentEntriesResult.rows.map(entry => {
         const isItem = entry.billing_kind === 'item';
-        const amount = parseFloat(entry.amount || '0');
+        const amount = entry.amount;
         return {
           id: entry.id,
           description: entry.description,
@@ -375,7 +264,7 @@ export async function GET(_request: NextRequest) {
           // (skip ₪0.00 for unrated / non-billable timers).
           formattedDuration: isItem ? null : formatHours(entry.duration),
           formattedAmount: isItem || amount > 0
-            ? `${getCurrencySymbol(userCurrency)}${amount.toFixed(2)}`
+            ? formatCurrency(amount, entry.currency, locale)
             : null,
           projectId: entry.project_id
         };
@@ -390,14 +279,9 @@ export async function GET(_request: NextRequest) {
         daysUntilDeadline: Math.ceil((new Date(project.end_date).getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
       })),
       // Chart datasets (same shapes the old earnings-chart/project-hours routes returned)
-      monthlyEarnings: monthlyEarningsResult.rows.map(row => {
-        const amount = parseFloat(row.total || '0');
-        return {
-          month: row.month,
-          amount,
-          formatted: `${getCurrencySymbol(userCurrency)}${amount.toFixed(0)}`
-        };
-      }),
+      monthlyEarnings: [...earningsByMonth]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([month, amount]) => ({ month, ...money(amount) })),
       projectHours: projectHoursResult.rows.map(row => {
         const minutes = parseFloat(row.total_minutes || '0');
         return {

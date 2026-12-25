@@ -10,8 +10,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
-
-const PUBLIC_ROUTES = ["/", "/login", "/register", "/forgot-password", "/reset-password"];
+import { isPublicPath } from "@/hooks/public-routes";
 
 export const planQueryKey = ["account-plan"] as const;
 
@@ -48,9 +47,7 @@ async function fetchPlan(): Promise<PlanResponse> {
  */
 export function usePlan() {
   const pathname = usePathname();
-  const isPublicRoute = PUBLIC_ROUTES.some((route) =>
-    route === "/" ? pathname === "/" : pathname.startsWith(route)
-  );
+  const isPublicRoute = isPublicPath(pathname);
   return useQuery({
     queryKey: planQueryKey,
     queryFn: fetchPlan,

@@ -11,10 +11,9 @@
  * which updates the same cache entry.
  */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
-
-const PUBLIC_ROUTES = ["/", "/login", "/register", "/forgot-password", "/reset-password"];
+import { isPublicPath } from "@/hooks/public-routes";
 
 export const profileQueryKey = ["profile"] as const;
 
@@ -31,6 +30,8 @@ export interface Profile {
   addressStreet: string | null;
   addressCity: string | null;
   taxId: string | null;
+  vatRegistered: boolean;
+  vatRate: number | null;
   website: string | null;
   showWebsiteOnDoc: boolean;
   defaultCurrency: string | null;
@@ -38,12 +39,14 @@ export interface Profile {
   invoicePrefix: string | null;
   nextInvoiceNumber: number | null;
   paymentTerms: string | null;
+  paymentRemindersEnabled: boolean;
   bankName: string | null;
   bankAccountNumber: string | null;
   bankBranch: string | null;
   bankSwift: string | null;
   pdfPrimaryColor: string | null;
   pdfAccentColor: string | null;
+  pdfPrimaryText: string | null;
   longTimerEnabled: boolean | null;
   longTimerThreshold: number | null;
   dailyReminderEnabled: boolean | null;
@@ -78,14 +81,29 @@ async function fetchProfile(): Promise<Profile> {
  */
 export function useProfile() {
   const pathname = usePathname();
-  const isPublicRoute = PUBLIC_ROUTES.some((route) =>
-    route === "/" ? pathname === "/" : pathname.startsWith(route)
-  );
+  const isPublicRoute = isPublicPath(pathname);
   return useQuery({
     queryKey: profileQueryKey,
     queryFn: fetchProfile,
     enabled: !isPublicRoute,
   });
+}
+
+/**
+ * Put a saved profile into the shared cache. Merges, because the PATCH response
+ * omits some columns (VAT, PDF text colour): replacing would drop them. With no
+ * full profile cached yet, refetch rather than store a partial one.
+ */
+export function cacheSavedProfile(
+  queryClient: QueryClient,
+  saved: Partial<Profile>,
+  sent: Partial<Profile> = {}
+): void {
+  if (!queryClient.getQueryData(profileQueryKey)) {
+    void queryClient.invalidateQueries({ queryKey: profileQueryKey });
+    return;
+  }
+  queryClient.setQueryData<Profile>(profileQueryKey, (prev) => prev && { ...prev, ...sent, ...saved });
 }
 
 /**
@@ -106,8 +124,8 @@ export function usePatchProfile() {
       if (!data?.success || !data.profile) throw new Error(data?.message ?? "save failed");
       return data.profile as Profile;
     },
-    onSuccess: (profile) => {
-      queryClient.setQueryData(profileQueryKey, profile);
+    onSuccess: (profile, sent) => {
+      cacheSavedProfile(queryClient, profile, sent);
     },
   });
 }

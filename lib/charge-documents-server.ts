@@ -65,3 +65,34 @@ export async function documentBalance(
   });
   return { docStatus: d.status, gross, paidSum, lastPaid };
 }
+
+/**
+ * Attach entries to a document and record what a retainer left to charge on
+ * each, so later entries of the month know how many hours are already used.
+ * False when any of them was taken or written off meanwhile.
+ */
+export async function claimEntries(
+  client: PoolClient,
+  userId: string,
+  documentId: string,
+  entries: { id: string; rate: number | null; retainerMinutes?: number | null; roundedMinutes?: number | null }[]
+): Promise<boolean> {
+  if (entries.length === 0) return true;
+  const claim = await client.query(
+    `UPDATE time_entries te
+        SET charge_document_id = $1, retainer_overage_minutes = e.minutes, retainer_overage_rate = e.rate,
+            retainer_covered_minutes = e.rounded - e.minutes
+       FROM unnest($2::text[], $4::int[], $5::float8[], $6::int[]) AS e(id, minutes, rate, rounded)
+      WHERE te.id = e.id AND te.user_id = $3
+        AND te.charge_document_id IS NULL AND te.written_off_at IS NULL`,
+    [
+      documentId,
+      entries.map((e) => e.id),
+      userId,
+      entries.map((e) => e.retainerMinutes ?? null),
+      entries.map((e) => (e.retainerMinutes == null ? null : e.rate)),
+      entries.map((e) => e.roundedMinutes ?? null),
+    ]
+  );
+  return claim.rowCount === entries.length;
+}

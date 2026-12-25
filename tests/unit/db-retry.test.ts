@@ -51,6 +51,14 @@ const runner = new TestRunner();
 
 // --- Transient errors (must retry) ---
 
+runner.test('detects a pg error wrapped by Drizzle / Better Auth', () => {
+  const pgError = new Error('Connection terminated unexpectedly');
+  const wrapped = new Error('Failed to get session', { cause: new Error('Failed query', { cause: pgError }) });
+  assert(isTransientConnectionError(wrapped), 'cause chain must be inspected');
+  assert(isTransientConnectionError({ body: { cause: pgError } }), 'APIError body cause must be inspected');
+  assert(!isTransientConnectionError(new Error('x', { cause: new Error('syntax error') })), 'other causes are not transient');
+});
+
 runner.test('detects "Connection terminated unexpectedly" (CLOCK-BILL-3)', () => {
   assert(
     isTransientConnectionError(new Error('Connection terminated unexpectedly')),

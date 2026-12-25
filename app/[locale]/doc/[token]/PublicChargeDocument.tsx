@@ -142,6 +142,7 @@ function PortalView(props: Props) {
 
   const screenCss = `
     #pdf-content.print-only { display: block !important; }
+    @media screen { #pdf-content .pdf-table-scroll { overflow-x: auto; } }
     #pdf-content table { display: table !important; }
     #pdf-content thead { display: table-header-group !important; }
     #pdf-content tbody { display: table-row-group !important; }
@@ -193,6 +194,11 @@ function PortalView(props: Props) {
                 <bdi>{doc.client_name}</bdi>
                 <span aria-hidden="true"> · </span>
                 <bdi>{formatDate(doc.issued_at, undefined, locale)}</bdi>
+                {doc.due_date && status !== "paid" && (
+                  <span className="mt-1 block font-semibold text-foreground">
+                    {t("dueDate", { date: formatDate(doc.due_date, undefined, locale) })}
+                  </span>
+                )}
               </p>
             </div>
             <span

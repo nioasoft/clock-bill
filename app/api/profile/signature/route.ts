@@ -70,16 +70,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     const oldSignatureUrl = currentResult.rows[0]?.signature_url;
 
-    // Delete old signature file if exists
-    if (oldSignatureUrl) {
-      try {
-        await deleteFile(oldSignatureUrl);
-      } catch (error) {
-        logger.error("Failed to delete old signature:", error);
-        // Continue even if old file deletion fails
-      }
-    }
-
     // Upload new signature using storage adapter
     const signatureUrl = await uploadFile(file, user.id, "signatures");
 
@@ -103,6 +93,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         { success: false, error_code: "PROFILE_NOT_FOUND", message: "פרופיל לא נמצא" },
         { status: 404 }
       );
+    }
+
+    // Delete the old file last, so a failed upload never leaves a dead URL
+    if (oldSignatureUrl) {
+      try {
+        await deleteFile(oldSignatureUrl);
+      } catch (error) {
+        logger.error("Failed to delete old signature:", error);
+        // The new file is already live; a leftover old file is harmless.
+      }
     }
 
     return NextResponse.json({

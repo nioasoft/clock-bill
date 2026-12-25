@@ -15,11 +15,18 @@ export const TRIAL_EMAIL_MILESTONES: ReadonlyArray<{ key: TrialEmailKey; day: nu
   { key: "trial_winback", day: 17 },
 ];
 
-/** The single email due now: highest reached milestone not already sent, else null. */
+/** After this many days nothing is sent: the trial is old news. */
+const TRIAL_EMAIL_CUTOFF_DAY = 24;
+
+/**
+ * The single email due now: the highest reached milestone, or null if it was
+ * already sent. Never falls back to an earlier, now stale, milestone.
+ */
 export function pickDueEmail(daysSinceStart: number, sentKeys: ReadonlySet<string>): TrialEmailKey | null {
+  if (daysSinceStart > TRIAL_EMAIL_CUTOFF_DAY) return null;
   for (let i = TRIAL_EMAIL_MILESTONES.length - 1; i >= 0; i--) {
     const m = TRIAL_EMAIL_MILESTONES[i];
-    if (daysSinceStart >= m.day && !sentKeys.has(m.key)) return m.key;
+    if (daysSinceStart >= m.day) return sentKeys.has(m.key) ? null : m.key;
   }
   return null;
 }

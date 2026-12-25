@@ -4,7 +4,8 @@
  * Run all test files in tests/unit directory
  */
 
-import { execSync } from 'child_process';
+import { execFile } from 'child_process';
+import { availableParallelism } from 'os';
 import { readdirSync } from 'fs';
 import { join } from 'path';
 
@@ -16,24 +17,20 @@ interface TestResult {
   duration: number;
 }
 
-async function runTestFile(testFile: string): Promise<TestResult> {
+/** Run one file in its own process; output is buffered so parallel runs don't interleave. */
+function runTestFile(testFile: string): Promise<TestResult> {
   const startTime = Date.now();
-  const fullPath = join(TEST_DIR, testFile);
-
-  console.log(`\n📁 Running ${testFile}...`);
-  console.log('='.repeat(60));
-
-  try {
-    execSync(`npx tsx ${fullPath}`, {
-      stdio: 'inherit',
-      cwd: process.cwd()
-    });
-    const duration = Date.now() - startTime;
-    return { file: testFile, success: true, duration };
-  } catch {
-    const duration = Date.now() - startTime;
-    return { file: testFile, success: false, duration };
-  }
+  return new Promise((resolve) => {
+    execFile(
+      process.execPath,
+      ['--import', 'tsx', join(TEST_DIR, testFile)],
+      { cwd: process.cwd(), maxBuffer: 32 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        console.log(`\n📁 ${testFile}\n${'='.repeat(60)}\n${stdout}${stderr}`);
+        resolve({ file: testFile, success: !error, duration: Date.now() - startTime });
+      }
+    );
+  });
 }
 
 async function main() {
@@ -53,11 +50,17 @@ async function main() {
   console.log(`\nFound ${testFiles.length} test file(s)\n`);
 
   // Run all tests
+  // Files are independent processes; half the cores keeps the machine responsive.
+  const startedAt = Date.now();
   const results: TestResult[] = [];
-  for (const testFile of testFiles) {
-    const result = await runTestFile(testFile);
-    results.push(result);
-  }
+  const queue = [...testFiles];
+  const worker = async () => {
+    for (let file = queue.shift(); file; file = queue.shift()) {
+      results.push(await runTestFile(file));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.floor(availableParallelism() / 2)) }, worker));
+  results.sort((a, b) => a.file.localeCompare(b.file));
 
   // Print summary
   console.log('\n' + '='.repeat(60));
@@ -66,7 +69,7 @@ async function main() {
 
   const passed = results.filter(r => r.success).length;
   const failed = results.filter(r => !r.success).length;
-  const totalDuration = results.reduce((sum, r) => sum + r.duration, 0);
+  const totalDuration = Date.now() - startedAt;
 
   console.log(`\nTotal: ${testFiles.length} files`);
   console.log(`✅ Passed: ${passed}`);

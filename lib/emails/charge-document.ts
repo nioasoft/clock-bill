@@ -12,11 +12,13 @@ export interface ChargeDocumentEmailParams {
   docNumber: number;
   /** Pre-formatted gross amount, e.g. "₪1,170.00" (built by the caller). */
   amountLabel: string;
+  /** Pre-formatted payment due date, when the document has one. */
+  dueLabel?: string | null;
   url: string;
 }
 
 /** Escape user-controlled text before embedding it in email HTML. */
-function esc(s: string): string {
+export function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -29,9 +31,9 @@ export function chargeDocumentEmail(
   locale: EmailLocale,
   p: ChargeDocumentEmailParams
 ): { subject: string; html: string } {
-  const business = esc(p.businessName);
-  const client = esc(p.clientName);
-  const amount = esc(p.amountLabel);
+  const business = escapeHtml(p.businessName);
+  const client = escapeHtml(p.clientName);
+  const amount = escapeHtml(p.amountLabel);
 
   if (locale === "en") {
     return {
@@ -41,7 +43,7 @@ export function chargeDocumentEmail(
         heading: `Statement #${p.docNumber}`,
         bodyHtml:
           `<p style="margin:0 0 12px;font-size:15px;line-height:1.6;">Hi ${client},</p>` +
-          `<p style="margin:0 0 12px;font-size:15px;line-height:1.6;">${business} has sent you a statement for ${amount}.</p>` +
+          `<p style="margin:0 0 12px;font-size:15px;line-height:1.6;">${business} has sent you a statement for ${amount}.${p.dueLabel ? ` Payment is due by ${escapeHtml(p.dueLabel)}.` : ""}</p>` +
           `<p style="margin:0 0 4px;font-size:15px;line-height:1.6;">You can view and print it here:</p>` +
           emailButton(p.url, "View statement") +
           `<p style="margin:12px 0 0;font-size:13px;color:#71717a;">Reply to this email to reach ${business} directly.</p>`,
@@ -56,7 +58,7 @@ export function chargeDocumentEmail(
       heading: `התחשבנות מס' ${p.docNumber}`,
       bodyHtml:
         `<p style="margin:0 0 12px;font-size:15px;line-height:1.6;">שלום ${client},</p>` +
-        `<p style="margin:0 0 12px;font-size:15px;line-height:1.6;">${business} שלח/ה לך התחשבנות על סך ${amount}.</p>` +
+        `<p style="margin:0 0 12px;font-size:15px;line-height:1.6;">${business} שלח/ה לך התחשבנות על סך ${amount}.${p.dueLabel ? ` מועד התשלום: ${escapeHtml(p.dueLabel)}.` : ""}</p>` +
         `<p style="margin:0 0 4px;font-size:15px;line-height:1.6;">ניתן לצפות ולהדפיס כאן:</p>` +
         emailButton(p.url, "צפייה בהתחשבנות") +
         `<p style="margin:12px 0 0;font-size:13px;color:#71717a;">ניתן להשיב למייל זה כדי ליצור קשר ישירות עם ${business}.</p>`,

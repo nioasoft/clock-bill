@@ -4,6 +4,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
 import { documentMoney, outstanding, type DiscountType } from "@/lib/charge-documents";
 import { formatCurrency } from "@/lib/currency";
+import { addMoney } from "@/lib/money";
+import { appToday } from "@/lib/dates";
+import { daysOverdue } from "@/lib/payment-terms";
 
 /**
  * GET /api/charge-documents/outstanding
@@ -23,11 +26,11 @@ export async function GET(_request: NextRequest) {
     const locale = prof.rows[0]?.locale === "en" ? "en" : "he";
 
     const rows = await query<{
-      currency: string; total: number | null;
+      currency: string; status: string; due_date: string | null; total: number | null;
       discount_type: DiscountType | null; discount_value: number | null;
       vat_rate_snapshot: number | null; paid_sum: number;
     }>(
-      `SELECT d.currency, d.total, d.discount_type, d.discount_value, d.vat_rate_snapshot,
+      `SELECT d.currency, d.status, d.due_date::text AS due_date, d.total, d.discount_type, d.discount_value, d.vat_rate_snapshot,
               COALESCE((SELECT SUM(amount) FROM charge_document_payments p
                          WHERE p.document_id = d.id AND p.user_id = d.user_id), 0) AS paid_sum
          FROM charge_documents d
@@ -35,7 +38,8 @@ export async function GET(_request: NextRequest) {
       [user.id]
     );
 
-    const byCurrency = new Map<string, number>();
+    const today = appToday();
+    const byCurrency = new Map<string, { open: number; overdue: number }>();
     for (const r of rows.rows) {
       const { gross } = documentMoney({
         total: r.total ?? 0, discountType: r.discount_type,
@@ -44,13 +48,16 @@ export async function GET(_request: NextRequest) {
       const open = outstanding(gross, Number(r.paid_sum));
       if (open <= 0) continue;
       const cur = r.currency || "ILS";
-      byCurrency.set(cur, (byCurrency.get(cur) ?? 0) + open);
+      const sums = byCurrency.get(cur) ?? { open: 0, overdue: 0 };
+      const late = daysOverdue({ status: r.status, dueDate: r.due_date }, today) > 0;
+      byCurrency.set(cur, { open: addMoney(sums.open, open), overdue: addMoney(sums.overdue, late ? open : 0) });
     }
 
-    const totals = [...byCurrency.entries()].map(([currency, amount]) => ({
+    const totals = [...byCurrency.entries()].map(([currency, sums]) => ({
       currency,
-      outstanding: amount,
-      amountLabel: formatCurrency(amount, currency, locale),
+      outstanding: sums.open,
+      amountLabel: formatCurrency(sums.open, currency, locale),
+      overdueLabel: sums.overdue > 0 ? formatCurrency(sums.overdue, currency, locale) : null,
     }));
 
     return NextResponse.json({ success: true, data: { totals } });

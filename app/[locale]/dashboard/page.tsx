@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { useTranslations, useLocale } from "next-intl";
+import { useTranslations } from "next-intl";
 import { Link } from "@/src/i18n/navigation";
 import { AppLayout } from "@/components/app-layout";
 import { PageContainer } from "@/components/page-container";
@@ -13,6 +13,8 @@ import { EarningsChart } from "@/components/earnings-chart";
 import { ProjectHoursChart } from "@/components/project-hours-chart";
 import { useNotifications } from "@/hooks/use-notifications";
 import { useProfile } from "@/hooks/use-profile";
+import { useUserFormats } from "@/hooks/use-user-formats";
+import { LoadError } from "@/components/load-error";
 import { OnboardingModal } from "@/components/onboarding-modal";
 import { useTimer } from "@/contexts/timer-context";
 import { Users, FolderOpen, Clock, StickyNote, SlidersHorizontal } from "lucide-react";
@@ -72,7 +74,23 @@ interface DashboardStats {
     byItems: { amount: number; formatted: string };
     currency: string;
   };
+  otherCurrencies?: OtherCurrencyRevenue[];
 }
+
+/** Revenue in a currency other than the default one, per period. */
+interface OtherCurrencyRevenue {
+  currency: string;
+  today: RevenueValue;
+  week: RevenueValue;
+  month: RevenueValue;
+}
+
+// Which period of `otherCurrencies` belongs under each total-revenue card.
+const REVENUE_CARD_PERIOD: Record<string, "today" | "week" | "month"> = {
+  revenueToday: "today",
+  revenueWeek: "week",
+  revenueMonth: "month",
+};
 
 interface RecentEntry {
   id: string;
@@ -102,7 +120,7 @@ export default function DashboardPage() {
   const t = useTranslations("Dashboard");
   // Reuses the timer-bar notes strings so the two editors stay in sync.
   const tTimer = useTranslations("Timer");
-  const intlLocale = useLocale() === "en" ? "en-US" : "he-IL";
+  const formats = useUserFormats();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(true);
   const [statsError, setStatsError] = useState(false);
@@ -175,6 +193,8 @@ export default function DashboardPage() {
         // always renders a complete, valid layout.
         setDashboardConfig(normalizeDashboardConfig(data.dashboardConfig));
         setStatsError(false);
+      } else {
+        throw new Error("stats request failed");
       }
     } catch (error) {
       console.error("Error fetching stats:", error);
@@ -329,7 +349,7 @@ export default function DashboardPage() {
                     <div className="flex items-center justify-between">
                       <div className="flex-1">
                         <p className="text-sm font-medium text-foreground">{entry.description}</p>
-                        <p className="text-sm text-muted-foreground">{new Date(entry.date).toLocaleDateString(intlLocale)}</p>
+                        <p className="text-sm text-muted-foreground">{formats.date(entry.date)}</p>
                       </div>
                       <div className="text-end">
                         <p className="font-mono text-sm font-medium tabular-nums text-foreground">
@@ -372,7 +392,7 @@ export default function DashboardPage() {
         <UpgradeModal open={upgradeOpen} onOpenChange={setUpgradeOpen} />
 
         {/* First-time user checklist */}
-        {!statsLoading && !statsError && isFirstTimeUser && (
+        {!statsLoading && isFirstTimeUser && (
           <div className="mt-6 rounded-[var(--radius-card)] bg-accent/5 border border-accent/20 p-5 sm:p-6 motion-safe:animate-fade-up">
             <h3 className="font-display text-xl font-semibold text-foreground mb-1">{t("gettingStarted.title")}</h3>
             <p className="text-sm text-muted-foreground mb-5">{t("gettingStarted.subtitle")}</p>
@@ -437,9 +457,9 @@ export default function DashboardPage() {
               </div>
             ))}
           </div>
-        ) : statsError ? (
-          <div className="mt-5 rounded-[var(--radius-card)] bg-destructive/10 border border-destructive/20 p-6 text-center">
-            <p className="text-destructive">{t("stats.error")}</p>
+        ) : statsError && !stats ? (
+          <div className="mt-5">
+            <LoadError message={t("stats.error")} onRetry={() => void fetchStats()} />
           </div>
         ) : stats && !isFirstTimeUser && visibleCards.length > 0 ? (
           <div className={`mt-5 grid gap-2 sm:gap-3 ${cardGridClass}`}>
@@ -452,7 +472,7 @@ export default function DashboardPage() {
               return (
                 <div
                   key={card.id}
-                  className={`min-w-0 rounded-[var(--radius-card)] border p-3 transition-[background-color,border-color] sm:p-4 motion-safe:animate-fade-up stagger-${Math.min(index + 1, 5)} ${
+                  className={`@container min-w-0 rounded-[var(--radius-card)] border p-3 transition-[background-color,border-color] sm:p-4 motion-safe:animate-fade-up stagger-${Math.min(index + 1, 5)} ${
                     accent
                       ? "col-span-2 order-first sm:order-none sm:col-span-1 bg-primary/[0.06] border-primary/25 hover:border-primary/40"
                       : "bg-card border-border hover:border-border-strong"
@@ -461,11 +481,19 @@ export default function DashboardPage() {
                   <p className="text-xs font-semibold leading-tight text-muted-foreground">{label}</p>
                   <p className={`font-mono font-bold tabular-nums ${
                     accent
-                      ? "mt-1 sm:mt-2 text-2xl text-primary"
-                      : "mt-1 sm:mt-2 text-base sm:text-2xl text-foreground"
+                      ? "mt-1 sm:mt-2 text-[clamp(0.875rem,17cqi,1.5rem)] text-primary"
+                      : "mt-1 sm:mt-2 text-base sm:text-[clamp(0.875rem,17cqi,1.5rem)] text-foreground"
                   }`}>
                     {cardValues[card.id]}
                   </p>
+                  {stats.otherCurrencies?.map((other) => {
+                    const value = other[REVENUE_CARD_PERIOD[card.id]];
+                    return value?.amount ? (
+                      <p key={other.currency} className="mt-0.5 font-mono text-xs tabular-nums text-muted-foreground">
+                        <bdi>{value.formatted}</bdi>
+                      </p>
+                    ) : null;
+                  })}
                 </div>
               );
             })}
@@ -525,7 +553,7 @@ export default function DashboardPage() {
                     <div className="flex flex-col gap-1 sm:min-w-[170px]">
                       <div className="flex items-center gap-2">
                         {isPaused ? (
-                          <span className="inline-flex items-center rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-400">
+                          <span className="inline-flex items-center rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-semibold text-warning">
                             {t("activeTimers.statusPaused")}
                           </span>
                         ) : (
@@ -558,7 +586,7 @@ export default function DashboardPage() {
                         <Clock className="h-4 w-4 shrink-0" />
                         <span>
                           {t("activeTimers.startedAt", {
-                            time: new Date(timer.startTime).toLocaleTimeString(intlLocale, { hour: "2-digit", minute: "2-digit" }),
+                            time: formats.time(timer.startTime),
                           })}
                         </span>
                       </div>
@@ -672,7 +700,7 @@ export default function DashboardPage() {
 
         {/* Lower sections — order & visibility from the saved layout. Charts
             take one column each; recent-entries spans the full width. */}
-        {!isFirstTimeUser && visibleSections.length > 0 && (
+        {(stats || statsLoading) && !isFirstTimeUser && visibleSections.length > 0 && (
           <div className="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
             {visibleSections.map((section) => {
               const node = renderSection(section.id);

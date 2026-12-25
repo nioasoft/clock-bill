@@ -94,14 +94,15 @@ export function TimerStopModal() {
           </div>
 
           {/* Duration adjustment */}
-          <div>
-            <label className="block text-sm font-medium text-foreground mb-1">
+          <div role="group" aria-labelledby="stop-duration-label">
+            <p id="stop-duration-label" className="block text-sm font-medium text-foreground mb-1">
               {t("stop.adjustDuration")}
-            </label>
+            </p>
             <div className="flex gap-2 items-center">
               <div className="flex-1">
                 <input
                   type="number"
+                  id="stop-hours"
                   min="0"
                   value={stopTimerHours}
                   onChange={(e) => setStopTimerHours(e.target.value)}
@@ -109,12 +110,13 @@ export function TimerStopModal() {
                   className="w-full rounded-[var(--radius)] border border-border bg-background px-3 py-2 text-sm focus:border-primary focus:ring-2 focus:ring-primary/20 font-mono"
                   disabled={stoppingTimer}
                 />
-                <p className="text-xs text-muted-foreground mt-1">{t("stop.hours")}</p>
+                <label htmlFor="stop-hours" className="mt-1 block text-xs text-muted-foreground">{t("stop.hours")}</label>
               </div>
               <span className="text-muted-foreground text-lg">:</span>
               <div className="flex-1">
                 <input
                   type="number"
+                  id="stop-minutes"
                   min="0"
                   max="59"
                   value={stopTimerMinutes}
@@ -123,7 +125,7 @@ export function TimerStopModal() {
                   className="w-full rounded-[var(--radius)] border border-border bg-background px-3 py-2 text-sm focus:border-primary focus:ring-2 focus:ring-primary/20 font-mono"
                   disabled={stoppingTimer}
                 />
-                <p className="text-xs text-muted-foreground mt-1">{t("stop.minutes")}</p>
+                <label htmlFor="stop-minutes" className="mt-1 block text-xs text-muted-foreground">{t("stop.minutes")}</label>
               </div>
             </div>
           </div>

@@ -7,7 +7,11 @@ import {
 } from "@/lib/client-money-summary";
 import { buildLineFromEntry } from "@/lib/charge-documents";
 import { addMoney } from "@/lib/money";
+import { appToday } from "@/lib/dates";
+import { monthBounds } from "@/lib/fixed-charges";
+import { loadOpenFeeTotals } from "@/lib/recurring-fees";
 import { resolveRounding } from "@/lib/rounding";
+import { CHARGEABLE_SQL, EFFECTIVE_RATE_SQL, PROFILE_JOIN_SQL, RETAINER_MINUTES_SQL, ROUNDED_MINUTES_SQL } from "@/lib/entry-pricing";
 import { createLogger } from "@/lib/logger";
 
 const logger = createLogger("api:clients:workspace");
@@ -50,7 +54,26 @@ export async function GET(_request: Request, { params }: Context) {
     }
 
     const currency = clientResult.rows[0].currency || "ILS";
-    const [profileResult, projectsResult, entriesResult, documentsResult] = await Promise.all([
+    const month = appToday().slice(0, 7);
+    const [openFees, retainerResult, profileResult, projectsResult, entriesResult, documentsResult] = await Promise.all([
+      loadOpenFeeTotals({ query }, { userId: user.id, clientId }, month),
+      // Hours of the running month the retainer covers, billed or not.
+      query<{ included_hours: number | null; used_minutes: number; extra_minutes: number }>(
+        `SELECT c.retainer_hours AS included_hours,
+                COALESCE(SUM(COALESCE(te.retainer_covered_minutes + te.retainer_overage_minutes, ${ROUNDED_MINUTES_SQL})) FILTER (WHERE te.id IS NOT NULL), 0)::float8 AS used_minutes,
+                COALESCE(SUM(${RETAINER_MINUTES_SQL}), 0)::float8 AS extra_minutes
+           FROM clients c
+           LEFT JOIN projects p ON p.client_id = c.id
+           LEFT JOIN time_entries te ON te.project_id = p.id AND te.end_time IS NOT NULL
+             AND te.billing_kind IS DISTINCT FROM 'item' AND ${CHARGEABLE_SQL}
+             AND te.date BETWEEN $3::date AND $4::date
+             AND (te.charge_document_id IS NULL OR te.retainer_overage_minutes IS NOT NULL)
+           LEFT JOIN user_profiles up ON up.user_id = c.user_id
+          WHERE c.id = $2 AND c.user_id = $1 AND c.is_retainer = TRUE
+            AND COALESCE(c.retainer_monthly_fee, 0) > 0 AND c.retainer_start_month <= $5
+          GROUP BY c.id`,
+        [user.id, clientId, monthBounds(month).start, monthBounds(month).end, month]
+      ),
       query<{ default_billing_rounding: string | null }>(
         "SELECT default_billing_rounding FROM user_profiles WHERE user_id = $1",
         [user.id]
@@ -78,7 +101,7 @@ export async function GET(_request: Request, { params }: Context) {
       query<WorkspaceEntry & Record<string, unknown>>(
         `SELECT c.id AS "clientId", p.id AS "projectId", p.name AS "projectName",
                 te.id, te.description, te.notes, te.billing_kind AS "billingKind",
-                te.duration, te.quantity, te.rate, te.rate_label AS "rateLabel",
+                te.duration, te.quantity, ${EFFECTIVE_RATE_SQL} AS "rate", ${RETAINER_MINUTES_SQL} AS "retainerMinutes", te.rate_label AS "rateLabel",
                 te.item_ref AS "itemRef", te.unit,
                 te.discount_percent AS "discountPercent",
                 p.billing_rounding AS "projectRounding",
@@ -86,6 +109,7 @@ export async function GET(_request: Request, { params }: Context) {
            FROM time_entries te
            JOIN projects p ON p.id = te.project_id AND p.user_id = $1
            JOIN clients c ON c.id = p.client_id AND c.user_id = $1
+           ${PROFILE_JOIN_SQL}
           WHERE te.user_id = $1 AND c.id = $2
             AND te.charge_document_id IS NULL
             AND te.is_billable = TRUE
@@ -131,12 +155,20 @@ export async function GET(_request: Request, { params }: Context) {
       );
     }
 
+    const retainer = retainerResult.rows[0];
     return NextResponse.json(
       {
         success: true,
         workspace: {
           currency,
-          money,
+          money: { ...money, unbilled: addMoney(money.unbilled, openFees.get(clientId) ?? 0) },
+          retainer: retainer
+            ? {
+                includedHours: retainer.included_hours,
+                usedHours: retainer.used_minutes / 60,
+                extraHours: retainer.extra_minutes / 60,
+              }
+            : null,
           totalHours: projectsResult.rows.reduce((sum, project) => sum + Number(project.total_hours), 0),
           projects: projectsResult.rows.map((project) => ({
             id: project.id,

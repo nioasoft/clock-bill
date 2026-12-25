@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { showErrorToast } from "@/lib/toast";
+import { clearDeviceSession } from "@/lib/push-client";
 
 /**
  * Danger zone — permanently delete the account and all its data.
@@ -42,6 +43,7 @@ export function DeleteAccountSection() {
       const data = await res.json();
       if (data.success) {
         // Account (and session) are gone — send the user out.
+        clearDeviceSession();
         router.push("/login");
         router.refresh();
       } else {

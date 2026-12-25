@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
-import { useTranslations, useLocale } from "next-intl";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import { useRouter } from "@/src/i18n/navigation";
 import { Link } from "@/src/i18n/navigation";
 import { AppLayout } from "@/components/app-layout";
@@ -9,6 +9,7 @@ import { PageContainer } from "@/components/page-container";
 import { PageHeader } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
+import { useUserFormats } from "@/hooks/use-user-formats";
 import { Search, ChevronLeft, ChevronRight, Shield } from "lucide-react";
 
 interface UserRow {
@@ -31,7 +32,7 @@ interface Pagination {
 
 export default function AdminUsersPage() {
   const t = useTranslations("Admin");
-  const intlLocale = useLocale() === "en" ? "en-US" : "he-IL";
+  const formats = useUserFormats();
   const router = useRouter();
   const [users, setUsers] = useState<UserRow[]>([]);
   const [pagination, setPagination] = useState<Pagination | null>(null);
@@ -39,8 +40,11 @@ export default function AdminUsersPage() {
   const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const requestRef = useRef(0);
 
   const fetchUsers = useCallback(async (searchQuery: string, pageNum: number) => {
+    // Search runs on every keystroke; only the newest request may write.
+    const request = ++requestRef.current;
     try {
       setLoading(true);
       setLoadError(false);
@@ -51,6 +55,7 @@ export default function AdminUsersPage() {
       const response = await fetch(`/api/admin/users?${params}`);
       const data = await response.json();
 
+      if (request !== requestRef.current) return;
       if (response.status === 403) {
         router.push("/dashboard");
         return;
@@ -63,10 +68,11 @@ export default function AdminUsersPage() {
         setLoadError(true);
       }
     } catch (err) {
+      if (request !== requestRef.current) return;
       console.error("Error fetching users:", err);
       setLoadError(true);
     } finally {
-      setLoading(false);
+      if (request === requestRef.current) setLoading(false);
     }
   }, [router]);
 
@@ -140,11 +146,11 @@ export default function AdminUsersPage() {
                       <td className="px-4 py-3 font-medium text-foreground">{user.email}</td>
                       <td className="px-4 py-3 text-muted-foreground">{user.businessName || "—"}</td>
                       <td className="px-4 py-3 text-muted-foreground">
-                        {new Date(user.createdAt).toLocaleDateString(intlLocale)}
+                        {formats.date(user.createdAt)}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {user.lastEntryDate
-                          ? new Date(user.lastEntryDate).toLocaleDateString(intlLocale)
+                          ? formats.date(user.lastEntryDate)
                           : "—"}
                       </td>
                       <td className="px-4 py-3 text-center font-mono tabular-nums">{user.entryCount}</td>
@@ -195,7 +201,7 @@ export default function AdminUsersPage() {
                   <div className="flex items-center gap-4 text-xs text-muted-foreground">
                     <span>{t("users.entriesCount", { count: user.entryCount })}</span>
                     <span>{t("users.projectsCount", { count: user.projectCount })}</span>
-                    <span>{new Date(user.createdAt).toLocaleDateString(intlLocale)}</span>
+                    <span>{formats.date(user.createdAt)}</span>
                   </div>
                 </Link>
               ))}

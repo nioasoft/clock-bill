@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { PAYMENT_METHODS } from "@/lib/charge-documents";
+import { isoDate } from "@/lib/schemas/dates";
 
-const PERIOD_MONTH = /^\d{4}-\d{2}$/;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+export const PERIOD_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MAX_PAYMENT_AMOUNT = 10_000_000;
 export const KNOWN_TEMPLATES = ["modern", "classic", "bold", "elegant", "nature", "ocean"] as const;
 
@@ -15,7 +15,7 @@ const MAX_COMPUTED_LINES = 500;
 /** POST /api/charge-documents/[id]/payments body. */
 export const createPaymentSchema = z.object({
   amount: z.number().positive("סכום חייב להיות גדול מ-0").max(MAX_PAYMENT_AMOUNT, "סכום לא תקין"),
-  paidAt: z.string().regex(ISO_DATE, "תאריך לא תקין"),
+  paidAt: isoDate,
   method: z.enum(PAYMENT_METHODS).nullish(),
   note: z.string().max(500).nullish(),
 });
@@ -25,7 +25,7 @@ export type CreatePaymentBody = z.infer<typeof createPaymentSchema>;
 export const updatePaymentSchema = z
   .object({
     amount: z.number().positive("סכום חייב להיות גדול מ-0").max(MAX_PAYMENT_AMOUNT, "סכום לא תקין").optional(),
-    paidAt: z.string().regex(ISO_DATE, "תאריך לא תקין").optional(),
+    paidAt: isoDate.optional(),
     method: z.enum(PAYMENT_METHODS).nullish(),
     note: z.string().max(500).nullish(),
   })
@@ -47,17 +47,25 @@ export const discountSchema = z
 /** A computed (non-time-entry) line the client chose to include. */
 export const computedLineSchema = z.object({
   sourceType: z.enum(["fixed_monthly", "retainer"]),
+  /** Required for fixed_monthly: project + month is what prevents double billing. */
+  projectId: z.string().min(1).max(100).optional(),
   periodMonth: z.string().regex(PERIOD_MONTH, "חודש לא תקין"),
   label: z.string().min(1).max(200),
   amount: z.number().min(0, "סכום לא תקין").max(MAX_LINE_AMOUNT, "סכום לא תקין"),
+}).refine((line) => line.sourceType !== "fixed_monthly" || Boolean(line.projectId), {
+  message: "חיוב חודשי חייב להיות משויך לפרויקט",
+  path: ["projectId"],
 });
 
 /** POST /api/charge-documents body. */
 export const createChargeDocumentSchema = z
   .object({
     clientId: z.string({ message: "נא לבחור לקוח" }).min(1, "נא לבחור לקוח"),
-    pdfTemplate: z.enum(KNOWN_TEMPLATES).default("modern"),
+    /** Omitted = the user's preferred template. */
+    pdfTemplate: z.enum(KNOWN_TEMPLATES).optional(),
     notes: z.string().max(2000).nullish(),
+    /** Omitted = from the payment terms; null = no due date. */
+    dueDate: isoDate.nullable().optional(),
     timeEntryIds: z.array(z.string().min(1)).max(MAX_TIME_ENTRIES).default([]),
     computedLines: z.array(computedLineSchema).max(MAX_COMPUTED_LINES).default([]),
   })
@@ -88,6 +96,9 @@ export const patchChargeDocumentSchema = z
     // Whether the document header shows the items' date range.
     showDateRange: z.boolean().optional(),
     discount: discountSchema.optional(),
+    /** Collection settings: also editable on an approved document. */
+    dueDate: isoDate.nullable().optional(),
+    remindersEnabled: z.boolean().optional(),
   })
   .refine(
     (d) =>
@@ -97,7 +108,9 @@ export const patchChargeDocumentSchema = z
       d.addTimeEntryId !== undefined ||
       d.summaryMode !== undefined ||
       d.showDateRange !== undefined ||
-      d.discount !== undefined,
+      d.discount !== undefined ||
+      d.dueDate !== undefined ||
+      d.remindersEnabled !== undefined,
     { message: "נא לספק לפחות שדה אחד לעדכון" }
   );
 

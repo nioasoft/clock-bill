@@ -10,8 +10,9 @@
 /** Convert a money value to integer cents (whole agorot). */
 export function toCents(value: number): number {
   if (!Number.isFinite(value)) return 0;
-  // The EPSILON nudge guards against representations like 1.005 rounding down.
-  return Math.round((value + Number.EPSILON) * 100);
+  // toPrecision(15) drops binary-float noise so an exact half-cent rounds up at
+  // any magnitude (1.005 → 101, 18.045 → 1805). An EPSILON nudge only works < 2.
+  return Math.round(Number((value * 100).toPrecision(15)));
 }
 
 /** Convert integer cents back to a money value. */

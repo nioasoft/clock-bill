@@ -107,7 +107,7 @@ export async function PATCH(request: NextRequest) {
         // Mirror the single-entry paths: don't let a bulk reassign move entries
         // onto a plan-locked client's project (paywall consistency).
         const { getLockedClientIds } = await import("@/lib/plan-guard");
-        if ((await getLockedClientIds(user.id)).has(projectCheck.rows[0].client_id)) {
+        if ((await getLockedClientIds(user.id, client)).has(projectCheck.rows[0].client_id)) {
           return { planLocked: true as const };
         }
       }

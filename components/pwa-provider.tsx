@@ -84,7 +84,6 @@ export function PwaProvider() {
       window.matchMedia("(display-mode: standalone)").matches || nav.standalone === true;
     // Client-only capability detection has to run post-mount, so setting state
     // here is intentional (SSR has no navigator; the value can't be derived).
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (isIOS && isSafari && !isStandalone) setIosHintVisible(true);
   }, []);
 

@@ -7,12 +7,16 @@ import { sendEmail } from "@/lib/email";
 import { settlementReminderEmail } from "@/lib/emails/settlement-reminder";
 import { isSettlementReminderDue } from "@/lib/settlements";
 import { formatCurrency } from "@/lib/currency";
+import { loadAutomaticReminders, sendDueReminder } from "@/lib/payment-reminders-server";
+import { loadSettlementClients } from "@/lib/settlements-server";
+import { dueReminderDate, localNow, reminderMinutes } from "@/lib/push-schedule";
 
 const logger = createLogger("cron:notifications");
 
 // pg + web-push need the Node runtime; always run dynamically.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 /**
  * Localized push copy (server context has no next-intl request scope, so mirror
@@ -57,6 +61,9 @@ function settlementCopy(locale: Loc, count: number) {
 interface ReminderRow extends Record<string, unknown> {
   user_id: string;
   locale: string | null;
+  timezone: string | null;
+  daily_reminder_time: string | null;
+  last_reminder_date: string | null;
 }
 interface LongTimerRow extends Record<string, unknown> {
   id: string;
@@ -64,229 +71,223 @@ interface LongTimerRow extends Record<string, unknown> {
   locale: string | null;
   elapsed_minutes: number;
 }
-interface SettlementRow extends Record<string, unknown> {
-  client_id: string;
+interface SettlementUserRow extends Record<string, unknown> {
   user_id: string;
-  client_name: string;
-  currency: string;
-  settlement_billing_day: number;
-  unbilled_total: number;
   locale: string | null;
-  user_email: string | null;
-  local_year: number;
-  local_month: number;
-  local_day: number;
-  local_today: string;
-  reminded_at: string | null;
-  local_minutes: number;
-  anchor_minutes: number;
+  timezone: string | null;
+  daily_reminder_time: string | null;
+  email: string | null;
+}
+
+interface StageResult {
+  sent: number;
+  failed: number;
+}
+
+/** Run `send` per item; one item's failure is logged and never stops the rest. */
+async function forEachIsolated<T>(
+  stage: string,
+  items: Iterable<T>,
+  send: (item: T) => Promise<boolean>
+): Promise<StageResult> {
+  const result: StageResult = { sent: 0, failed: 0 };
+  for (const item of items) {
+    try {
+      if (await send(item)) result.sent += 1;
+    } catch (error) {
+      result.failed += 1;
+      logger.error(`${stage}: item failed`, error);
+    }
+  }
+  return result;
+}
+
+/** Daily reminder at the user's local time, only on days with no entries. */
+async function sendDailyReminders(now: Date): Promise<StageResult> {
+  // Time math lives in lib/push-schedule.ts: a malformed stored timezone / time
+  // would make a SQL cast throw for every user.
+  const { rows } = await adminQuery<ReminderRow>(
+    `SELECT up.user_id, up.locale, up.timezone, up.daily_reminder_time,
+            to_char(up.last_reminder_date, 'YYYY-MM-DD') AS last_reminder_date
+       FROM user_profiles up
+      WHERE up.daily_reminder_enabled = true
+        AND EXISTS (SELECT 1 FROM push_subscriptions ps WHERE ps.user_id = up.user_id)`
+  );
+
+  return forEachIsolated("daily reminder", rows, async (row) => {
+    const dueDate = dueReminderDate({
+      local: localNow(row.timezone, now),
+      reminderTime: row.daily_reminder_time,
+      lastReminderDate: row.last_reminder_date,
+    });
+    if (!dueDate) return false;
+
+    // Reserve first, and only if nothing was logged for that local day.
+    const reserved = await adminQuery(
+      `UPDATE user_profiles SET last_reminder_date = $2::date, updated_at = NOW()
+        WHERE user_id = $1
+          AND (last_reminder_date IS NULL OR last_reminder_date < $2::date)
+          AND NOT EXISTS (SELECT 1 FROM time_entries te WHERE te.user_id = $1 AND te.date = $2::date)`,
+      [row.user_id, dueDate]
+    );
+    if ((reserved.rowCount ?? 0) === 0) return false;
+
+    const locale = norm(row.locale);
+    const sent = await sendPushToUser(row.user_id, {
+      ...dailyReminderCopy(locale),
+      url: "/dashboard",
+      tag: "daily-reminder",
+      lang: locale,
+    });
+    if (sent > 0) return true;
+    // Nothing delivered: release so the next tick can retry.
+    await adminQuery(`UPDATE user_profiles SET last_reminder_date = $2::date WHERE user_id = $1`, [
+      row.user_id,
+      row.last_reminder_date,
+    ]);
+    return false;
+  });
+}
+
+/** A running, non-paused timer past the user's threshold, once per run. */
+async function sendLongTimerAlerts(): Promise<StageResult> {
+  const { rows } = await adminQuery<LongTimerRow>(
+    `SELECT te.id, te.user_id, p.locale,
+            FLOOR((EXTRACT(EPOCH FROM ((now() AT TIME ZONE 'UTC') - te.start_time)) * 1000
+                   - COALESCE(te.total_paused_time, 0)) / 60000)::int AS elapsed_minutes
+       FROM time_entries te
+       JOIN user_profiles p ON p.user_id = te.user_id
+      WHERE te.start_time IS NOT NULL
+        AND te.end_time IS NULL
+        AND te.paused_at IS NULL
+        AND te.long_timer_notified_at IS NULL
+        AND COALESCE(p.long_timer_enabled, true) = true
+        AND (EXTRACT(EPOCH FROM ((now() AT TIME ZONE 'UTC') - te.start_time)) * 1000
+             - COALESCE(te.total_paused_time, 0)) / 60000 >= COALESCE(p.long_timer_threshold, 120)`
+  );
+
+  return forEachIsolated("long timer", rows, async (row) => {
+    // Reserve first: only the run that flips NULL -> now() sends the push.
+    const reserved = await adminQuery(
+      `UPDATE time_entries SET long_timer_notified_at = now()
+        WHERE id = $1 AND long_timer_notified_at IS NULL`,
+      [row.id]
+    );
+    if ((reserved.rowCount ?? 0) === 0) return false;
+    const locale = norm(row.locale);
+    const sent = await sendPushToUser(row.user_id, {
+      ...longTimerCopy(locale, row.elapsed_minutes),
+      url: "/dashboard",
+      tag: `long-timer-${row.id}`,
+      lang: locale,
+    });
+    if (sent > 0) return true;
+    // Nothing delivered (no subscription yet) - release so a later tick can retry.
+    await adminQuery(`UPDATE time_entries SET long_timer_notified_at = NULL WHERE id = $1`, [row.id]);
+    return false;
+  });
+}
+
+/** Settlement digest: once per cycle, from each client's billing day. */
+async function sendSettlementReminders(now: Date, pushOn: boolean): Promise<StageResult> {
+  const { rows: users } = await adminQuery<SettlementUserRow>(
+    `SELECT up.user_id, up.locale, up.timezone, up.daily_reminder_time, u.email
+       FROM user_profiles up
+       JOIN "user" u ON u.id = up.user_id
+      WHERE EXISTS (SELECT 1 FROM clients c
+                     WHERE c.user_id = up.user_id AND c.is_active = true AND c.settlement_billing_day IS NOT NULL)`
+  );
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "https://www.clock-bill.com";
+  // One user at a time: isolates tenants, so bad data in one account can't stop the rest.
+  return forEachIsolated("settlement reminder", users, async (user) => {
+    const userId = user.user_id;
+    const local = localNow(user.timezone, now);
+    if (local.minutes < reminderMinutes(user.daily_reminder_time)) return false;
+    // Due = billing day reached and not reminded since.
+    const clients = (await loadSettlementClients({ query: adminQuery }, () => local.date, userId)).filter((c) =>
+      isSettlementReminderDue({ billingDay: c.billingDay, remindedAt: c.remindedAt, today: local.date })
+    );
+    if (clients.length === 0) return false;
+    const to = user.email;
+    const loc = norm(user.locale);
+
+    let delivered = false;
+    if (to) {
+      const { subject, html } = settlementReminderEmail(loc, {
+        clients: clients.map((r) => ({
+          name: r.clientName,
+          amountLabel: formatCurrency(r.unbilledTotal, r.currency, loc),
+        })),
+        dashboardUrl: `${appUrl}${loc === "en" ? "/en" : ""}/dashboard`,
+      });
+      delivered = await sendEmail({ to, subject, html });
+    }
+    if (pushOn) {
+      const pushed = await sendPushToUser(userId, {
+        ...settlementCopy(loc, clients.length),
+        url: "/dashboard",
+        tag: "settlement-reminder",
+        lang: loc,
+      });
+      delivered = delivered || pushed > 0;
+    }
+    // Leave the clients unmarked so the next tick retries.
+    if (!delivered) throw new Error("settlement reminder not delivered");
+
+    await adminQuery(
+      `UPDATE clients SET settlement_reminded_at = $3::date, updated_at = NOW()
+        WHERE id = ANY($1::text[]) AND user_id = $2`,
+      [clients.map((r) => r.clientId), userId, local.date]
+    );
+    return true;
+  });
+}
+
+/** Payment reminders to the clients of businesses that turned them on. */
+async function sendPaymentReminders(now: Date): Promise<StageResult> {
+  const db = { query: adminQuery };
+  return forEachIsolated("payment reminder", await loadAutomaticReminders(db), (doc) => sendDueReminder(db, doc, now));
+}
+
+/** Run a stage; a failure to even load its rows must not stop the other stages. */
+async function runStage(name: string, stage: () => Promise<StageResult>): Promise<StageResult> {
+  try {
+    return await stage();
+  } catch (error) {
+    logger.error(`${name}: stage failed`, error);
+    return { sent: 0, failed: 1 };
+  }
 }
 
 /**
  * GET /api/cron/notifications
  *
- * Fired by a Vercel cron (every 15 min) to deliver Web Push notifications that
- * must work when the app is closed. Not every 5: Neon suspends after 5 idle
- * minutes, so a 5-min cron kept the compute awake 24/7 (~$18/month for 0.25 CU).
- * A reminder may now land up to 14 min after its set time.
- *   1. Daily reminder — at the user's LOCAL dailyReminderTime (timezone-aware),
- *      once per local day (last_reminder_date guard).
- *   2. Long timer — a running, non-paused timer past the user's threshold; a
- *      long_timer_notified_at marker makes it fire once per run.
+ * Fired by a Vercel cron (every 15 min) to deliver notifications that must work
+ * when the app is closed. Not every 5: Neon suspends after 5 idle minutes, so a
+ * 5-min cron kept the compute awake 24/7 (~$18/month for 0.25 CU). A reminder
+ * may therefore land up to 14 min after its set time.
  *
  * Cross-tenant, so it reads/writes via the privileged adminQuery() connection
- * (bypasses RLS). Protected by CRON_SECRET when set.
+ * (bypasses RLS). Protected by CRON_SECRET when set. Returns 500 when anything
+ * failed, so the run shows up as failed in Vercel.
  */
 export async function GET(request: NextRequest) {
   if (!isAuthorizedCron(request)) {
     return NextResponse.json({ ok: false }, { status: 401 });
   }
 
+  const now = new Date();
   const pushOn = isPushConfigured();
+  const skipped: StageResult = { sent: 0, failed: 0 };
 
-  let reminders = 0;
-  let longTimers = 0;
-  let settlements = 0;
+  const reminders = pushOn ? await runStage("daily reminders", () => sendDailyReminders(now)) : skipped;
+  const longTimers = pushOn ? await runStage("long timers", sendLongTimerAlerts) : skipped;
+  const settlements = await runStage("settlements", () => sendSettlementReminders(now, pushOn));
+  const payments = await runStage("payment reminders", () => sendPaymentReminders(now));
 
-  try {
-    if (pushOn) {
-      // ── 1. Daily reminders due in this 15-min window (user-local time) ──
-      const reminderRows = await adminQuery<ReminderRow>(
-        `SELECT user_id, locale
-         FROM user_profiles
-         WHERE daily_reminder_enabled = true
-           AND (last_reminder_date IS NULL
-                OR last_reminder_date < (now() AT TIME ZONE COALESCE(timezone, 'Asia/Jerusalem'))::date)
-           AND (
-             (EXTRACT(HOUR   FROM (now() AT TIME ZONE COALESCE(timezone, 'Asia/Jerusalem'))) * 60
-            + EXTRACT(MINUTE FROM (now() AT TIME ZONE COALESCE(timezone, 'Asia/Jerusalem'))))
-            - (split_part(daily_reminder_time, ':', 1)::int * 60
-             + split_part(daily_reminder_time, ':', 2)::int)
-           ) BETWEEN 0 AND 14`
-      );
-
-      for (const row of reminderRows.rows) {
-        const copy = dailyReminderCopy(norm(row.locale));
-        const sent = await sendPushToUser(row.user_id, {
-          ...copy,
-          url: "/dashboard",
-          tag: "daily-reminder",
-          lang: norm(row.locale),
-        });
-        if (sent > 0) {
-          reminders += 1;
-          await adminQuery(
-            `UPDATE user_profiles
-             SET last_reminder_date = (now() AT TIME ZONE COALESCE(timezone, 'Asia/Jerusalem'))::date,
-                 updated_at = NOW()
-             WHERE user_id = $1`,
-            [row.user_id]
-          );
-        }
-      }
-
-      // ── 2. Long-running timers past threshold, not yet notified ──
-      const longRows = await adminQuery<LongTimerRow>(
-        `SELECT te.id, te.user_id, p.locale,
-                FLOOR((EXTRACT(EPOCH FROM ((now() AT TIME ZONE 'UTC') - te.start_time)) * 1000
-                       - COALESCE(te.total_paused_time, 0)) / 60000)::int AS elapsed_minutes
-         FROM time_entries te
-         JOIN user_profiles p ON p.user_id = te.user_id
-         WHERE te.start_time IS NOT NULL
-           AND te.end_time IS NULL
-           AND te.paused_at IS NULL
-           AND te.long_timer_notified_at IS NULL
-           AND COALESCE(p.long_timer_enabled, true) = true
-           AND (EXTRACT(EPOCH FROM ((now() AT TIME ZONE 'UTC') - te.start_time)) * 1000
-                - COALESCE(te.total_paused_time, 0)) / 60000 >= COALESCE(p.long_timer_threshold, 120)`
-      );
-
-      for (const row of longRows.rows) {
-        // Reserve first: only the run that flips NULL -> now() sends the push.
-        const reserved = await adminQuery(
-          `UPDATE time_entries SET long_timer_notified_at = now()
-            WHERE id = $1 AND long_timer_notified_at IS NULL`,
-          [row.id]
-        );
-        if ((reserved.rowCount ?? 0) === 0) continue;
-        const copy = longTimerCopy(norm(row.locale), row.elapsed_minutes);
-        const sent = await sendPushToUser(row.user_id, {
-          ...copy,
-          url: "/dashboard",
-          tag: `long-timer-${row.id}`,
-          lang: norm(row.locale),
-        });
-        if (sent > 0) {
-          longTimers += 1;
-        } else {
-          // Nothing delivered (no subscription yet) - release so a later tick can retry.
-          await adminQuery(`UPDATE time_entries SET long_timer_notified_at = NULL WHERE id = $1`, [row.id]);
-        }
-      }
-    }
-
-    // ── 3. Settlement reminders — once per cycle, on each client's billing day ──
-    // Cheap SQL filters (billing day set, active, has unbilled work, not yet
-    // reminded this cycle) + per-row user-local calendar components; the exact
-    // cycle decision is made in JS via isSettlementReminderDue (catch-up +
-    // end-of-month clamping). Grouped strictly per user.
-    const settlementRows = await adminQuery<SettlementRow>(
-      `SELECT c.id AS client_id, c.user_id, c.name AS client_name,
-              COALESCE(c.currency,'ILS') AS currency, c.settlement_billing_day,
-              COALESCE(SUM(
-                (CASE WHEN te.billing_kind = 'item'
-                     THEN COALESCE(te.quantity, 0) * COALESCE(te.rate, 0)
-                     ELSE (te.duration / 60.0) * COALESCE(te.rate, 0)
-                END) * (1 - COALESCE(te.discount_percent, 0) / 100.0)
-              ), 0) AS unbilled_total,
-              p.locale, u.email AS user_email,
-              EXTRACT(YEAR  FROM (now() AT TIME ZONE COALESCE(p.timezone,'Asia/Jerusalem')))::int AS local_year,
-              EXTRACT(MONTH FROM (now() AT TIME ZONE COALESCE(p.timezone,'Asia/Jerusalem')))::int AS local_month,
-              EXTRACT(DAY   FROM (now() AT TIME ZONE COALESCE(p.timezone,'Asia/Jerusalem')))::int AS local_day,
-              to_char(now() AT TIME ZONE COALESCE(p.timezone,'Asia/Jerusalem'), 'YYYY-MM-DD') AS local_today,
-              to_char(c.settlement_reminded_at, 'YYYY-MM-DD') AS reminded_at,
-              (EXTRACT(HOUR   FROM (now() AT TIME ZONE COALESCE(p.timezone,'Asia/Jerusalem'))) * 60
-             + EXTRACT(MINUTE FROM (now() AT TIME ZONE COALESCE(p.timezone,'Asia/Jerusalem'))))::int AS local_minutes,
-              (split_part(COALESCE(p.daily_reminder_time,'09:00'), ':', 1)::int * 60
-             + split_part(COALESCE(p.daily_reminder_time,'09:00'), ':', 2)::int) AS anchor_minutes
-         FROM clients c
-         JOIN projects p2 ON p2.client_id = c.id
-         JOIN time_entries te ON te.project_id = p2.id
-         JOIN user_profiles p ON p.user_id = c.user_id
-         JOIN "user" u ON u.id = c.user_id
-        WHERE c.settlement_billing_day IS NOT NULL
-          AND c.is_active = true
-          AND te.charge_document_id IS NULL
-          AND te.is_billable = true
-          AND te.written_off_at IS NULL
-          AND (c.settlement_reminded_at IS NULL
-               OR c.settlement_reminded_at < (now() AT TIME ZONE COALESCE(p.timezone,'Asia/Jerusalem'))::date)
-        GROUP BY c.id, c.user_id, c.name, c.currency, c.settlement_billing_day, c.settlement_reminded_at, p.locale, u.email, p.timezone, p.daily_reminder_time`
-    );
-    // unbilled_total is the same APPROXIMATE figure as the due endpoint (no
-    // amount column; duration is MINUTES). The INNER JOIN guarantees ≥1 unbilled
-    // billable entry per row, so no HAVING is needed.
-
-    // Keep rows whose cycle is due (billing day reached, not reminded since) AND
-    // we're past the user's morning anchor.
-    const fireRows = settlementRows.rows.filter(
-      (r) =>
-        r.local_minutes >= r.anchor_minutes &&
-        isSettlementReminderDue({
-          billingDay: r.settlement_billing_day,
-          remindedAt: r.reminded_at,
-          today: r.local_today,
-        })
-    );
-
-    // Group strictly by user (tenant isolation): one push + one email per user.
-    const byUser = new Map<string, SettlementRow[]>();
-    for (const r of fireRows) {
-      const list = byUser.get(r.user_id) ?? [];
-      list.push(r);
-      byUser.set(r.user_id, list);
-    }
-
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "https://www.clock-bill.com";
-    for (const [userId, clientsForUser] of byUser) {
-      const loc = norm(clientsForUser[0].locale);
-      const count = clientsForUser.length;
-
-      // Email (always attempted; no-ops without RESEND_API_KEY).
-      const to = clientsForUser[0].user_email;
-      if (to) {
-        const dashboardUrl = `${appUrl}${loc === "en" ? "/en" : ""}/dashboard`;
-        const { subject, html } = settlementReminderEmail(loc, {
-          clients: clientsForUser.map((r) => ({
-            name: r.client_name,
-            amountLabel: formatCurrency(r.unbilled_total, r.currency, loc),
-          })),
-          dashboardUrl,
-        });
-        await sendEmail({ to, subject, html });
-      }
-
-      // Push (best-effort, only when configured).
-      if (pushOn) {
-        const copy = settlementCopy(loc, count);
-        await sendPushToUser(userId, { ...copy, url: "/dashboard", tag: "settlement-reminder", lang: loc });
-      }
-
-      // Mark each fired client reminded for this cycle (scoped by user_id).
-      for (const r of clientsForUser) {
-        await adminQuery(
-          `UPDATE clients SET settlement_reminded_at = (now() AT TIME ZONE COALESCE((SELECT timezone FROM user_profiles WHERE user_id = $2),'Asia/Jerusalem'))::date,
-                              updated_at = NOW()
-            WHERE id = $1 AND user_id = $2`,
-          [r.client_id, userId]
-        );
-      }
-      settlements += 1;
-    }
-
-    return NextResponse.json({ ok: true, reminders, longTimers, settlements });
-  } catch (error) {
-    logger.error("notifications cron failed", error);
-    return NextResponse.json({ ok: false }, { status: 500 });
-  }
+  const failed = reminders.failed + longTimers.failed + settlements.failed + payments.failed;
+  return NextResponse.json(
+    { ok: failed === 0, reminders: reminders.sent, longTimers: longTimers.sent, settlements: settlements.sent, payments: payments.sent, failed },
+    { status: failed === 0 ? 200 : 500 }
+  );
 }

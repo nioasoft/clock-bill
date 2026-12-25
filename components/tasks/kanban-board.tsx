@@ -65,7 +65,7 @@ export function KanbanBoard({ board, onCreate }: { board: UseTasksBoardReturn; o
       <div key={s} className="min-w-72 flex-1 animate-pulse rounded-[var(--radius-card)] border border-border bg-surface h-64" />
     ))}</div>;
   }
-  if (state.error) {
+  if (state.error && state.tasks.length === 0) {
     return (
       <div className="rounded-[var(--radius-card)] border border-border bg-card p-8 text-center">
         <p className="text-foreground">{t("loadError")}</p>
