@@ -8,8 +8,8 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "border-primary/80 bg-primary text-primary-foreground shadow-sm hover:border-primary-active hover:bg-primary-active",
-        destructive: "border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90",
+        default: "border-primary/80 bg-primary text-primary-foreground hover:border-primary-active hover:bg-primary-active",
+        destructive: "border-destructive bg-destructive text-destructive-foreground hover:bg-destructive/90",
         outline: "border-border bg-card text-foreground hover:border-border-strong hover:bg-card-elevated",
         secondary: "border-border/70 bg-muted text-foreground hover:border-border-strong hover:bg-muted/80",
         ghost: "text-muted-foreground hover:bg-muted hover:text-foreground",

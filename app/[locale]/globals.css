@@ -48,7 +48,9 @@
   /* Fonts — Heebo (Hebrew companion to Inter) for the engineered feel */
   --font-sans: 'Heebo', system-ui, sans-serif;
   --font-display: 'Heebo', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  /* Heebo second: JetBrains Mono has no Hebrew or ₪, and the system monospace
+     that would step in draws both badly. Digits still come from JetBrains Mono. */
+  --font-mono: 'JetBrains Mono', 'Heebo', ui-monospace, monospace;
 
   /* Transitions */
   --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
@@ -156,6 +158,16 @@ input[type="month"]::-webkit-date-and-time-value {
   line-height: 1;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
+}
+
+/* Names can be Hebrew or Latin whatever the page direction. dir="auto" cuts a
+   long name at its own end (not its first letters); this keeps it aligned with
+   the page around it. */
+[dir="rtl"] [dir="auto"].truncate {
+  text-align: right;
+}
+[dir="ltr"] [dir="auto"].truncate {
+  text-align: left;
 }
 
 /* Custom utility classes */

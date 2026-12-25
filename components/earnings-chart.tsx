@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { appToday } from "@/lib/dates";
 import { HourglassSVG } from "@/components/ui/thematic-elements";
 
 const MONTH_KEYS = [
@@ -27,8 +28,8 @@ export function EarningsChart({ data, loading = false }: EarningsChartProps) {
 
   if (loading) {
     return (
-      <div className="rounded-[var(--radius-card)] bg-card border border-border/50 p-6">
-        <h3 className="font-display text-lg font-semibold text-foreground mb-4">{t("title")}</h3>
+      <div className="flex h-full flex-col rounded-[var(--radius-card)] border border-border bg-card p-4 sm:p-5">
+        <h3 className="font-display text-base font-semibold text-foreground mb-4">{t("title")}</h3>
         <div className="h-48 flex items-center justify-center">
           <div className="animate-pulse text-muted-foreground">{t("loading")}</div>
         </div>
@@ -38,8 +39,8 @@ export function EarningsChart({ data, loading = false }: EarningsChartProps) {
 
   if (earningsData.length === 0) {
     return (
-      <div className="rounded-[var(--radius-card)] bg-card border border-border/50 p-6">
-        <h3 className="font-display text-lg font-semibold text-foreground mb-4">{t("title")}</h3>
+      <div className="flex h-full flex-col rounded-[var(--radius-card)] border border-border bg-card p-4 sm:p-5">
+        <h3 className="font-display text-base font-semibold text-foreground mb-4">{t("title")}</h3>
         <div className="h-48 flex flex-col items-center justify-center gap-3">
           <HourglassSVG size={64} className="text-muted-foreground/30" />
           <p className="text-sm text-muted-foreground text-center">
@@ -50,6 +51,7 @@ export function EarningsChart({ data, loading = false }: EarningsChartProps) {
     );
   }
 
+  const currentMonth = appToday().slice(0, 7);
   const maxAmount = Math.max(...earningsData.map((d) => d.amount));
 
   // Format the localized month abbreviation from a "YYYY-MM" string.
@@ -61,33 +63,34 @@ export function EarningsChart({ data, loading = false }: EarningsChartProps) {
   };
 
   return (
-    <div className="rounded-[var(--radius-card)] bg-card border border-border/50 p-6">
-      <h3 className="font-display text-lg font-semibold text-foreground">{t("title")}</h3>
+    <div className="flex h-full flex-col rounded-[var(--radius-card)] border border-border bg-card p-4 sm:p-5">
+      <h3 className="font-display text-base font-semibold text-foreground">{t("title")}</h3>
       <p className="mt-0.5 mb-5 text-xs text-muted-foreground">
         {t("subtitle", { count: earningsData.length })}
       </p>
 
-      {/* Vertical bars in plain flex — responsive and RTL-native, no fixed SVG
-          width that strands a lone bar on one side. Each bar sits in a faint
-          full-height column track so even short/lone bars read as intentional,
-          and the row gets a hairline baseline axis. */}
-      <div className="flex items-end gap-3 border-b border-border/60 pb-px sm:gap-5">
+      {/* Plain flex bars: responsive and RTL-native. They stretch with the card,
+          so this chart ends level with the one beside it. The current month
+          carries the accent; earlier months are context. */}
+      <div className="flex min-h-44 flex-1 gap-3 sm:gap-5">
         {earningsData.map((data) => {
           const pct = maxAmount > 0 ? (data.amount / maxAmount) * 100 : 0;
+          const current = data.month === currentMonth;
           return (
-            <div key={data.month} className="flex flex-1 flex-col items-center gap-2">
-              <span className="text-[11px] font-semibold tabular-nums text-foreground">
-                {data.formatted}
-              </span>
-              <div className="flex h-40 w-full max-w-[64px] items-end justify-center rounded-t-[var(--radius)] bg-muted/30">
+            <div key={data.month} className="flex min-w-0 flex-1 flex-col items-center text-xs">
+              <div className="flex w-full flex-1 flex-col items-center justify-end border-b border-border-strong">
+                <span className={`mb-1.5 font-semibold tabular-nums ${current ? "text-foreground" : "text-muted-foreground"}`}>
+                  <bdi>{data.formatted}</bdi>
+                </span>
+                {/* The basis leaves room for the figure above the tallest bar. */}
                 <div
-                  className="w-full rounded-t-[var(--radius)] bg-gradient-to-t from-primary to-primary/75 transition-[height] duration-500 ease-out"
-                  style={{ height: `${Math.max(pct, 3)}%` }}
+                  className={`w-full max-w-16 rounded-t-[var(--radius)] ${current ? "bg-primary" : "bg-primary/35"}`}
+                  style={{ height: `${Math.max(pct, 2) * 0.82}%` }}
                   role="img"
                   aria-label={`${formatMonthName(data.month)}: ${data.formatted}`}
                 />
               </div>
-              <span className="text-[11px] text-muted-foreground">{formatMonthName(data.month)}</span>
+              <span className="mt-2 text-muted-foreground">{formatMonthName(data.month)}</span>
             </div>
           );
         })}

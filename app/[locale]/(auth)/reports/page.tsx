@@ -16,8 +16,6 @@ const AdHocReportTab = dynamic(() => import("./AdHocReportTab"), { loading: TabS
 const BillableTab = dynamic(() => import("./BillableTab"), { loading: TabSkeleton });
 const DocumentsTab = dynamic(() => import("./DocumentsTab"), { loading: TabSkeleton });
 
-type BillingStage = "client" | "work" | "document";
-
 const TAB_KEYS: [ReportsTab, string][] = [
   ["billable", "tabs.billable"],
   ["documents", "tabs.documents"],
@@ -57,7 +55,6 @@ function SettlementTabs() {
   // Set when a document is freshly issued so the documents tab auto-opens it
   // (and prompts for a PDF). Cleared once the documents tab consumes it.
   const [openDocId, setOpenDocId] = useState<string | null>(null);
-  const [billingStage, setBillingStage] = useState<BillingStage>("client");
 
   const goTo = useCallback((next: ReportsTab, nextClientId = "") => {
     const params = new URLSearchParams({ tab: next });
@@ -66,44 +63,12 @@ function SettlementTabs() {
   }, []);
   const clearOpenDoc = useCallback(() => setOpenDocId(null), []);
 
-  const activeStage: BillingStage = tab === "documents" ? "document" : billingStage;
-  const stageOrder: BillingStage[] = ["client", "work", "document"];
-  const activeStageIndex = stageOrder.indexOf(activeStage);
-
   return (
     <>
       <PageHeader title={t("pageTitle")} />
 
-      {tab !== "report" && (
-        <ol
-          aria-label={t("workflow.ariaLabel")}
-          className="mb-5 grid grid-cols-3 gap-1 rounded-[var(--radius-card)] border border-border bg-card p-1.5 sm:gap-2 sm:p-2"
-        >
-          {stageOrder.map((stage, index) => {
-            const current = index === activeStageIndex;
-            const complete = index < activeStageIndex;
-            return (
-              <li
-                key={stage}
-                aria-current={current ? "step" : undefined}
-                className={`flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-[var(--radius)] px-2 py-2 text-xs font-semibold sm:text-sm ${
-                  current
-                    ? "bg-primary text-primary-foreground"
-                    : complete
-                      ? "bg-success/10 text-success"
-                      : "text-muted-foreground"
-                }`}
-              >
-                <span aria-hidden="true" className="font-mono tabular-nums">{complete ? "✓" : index + 1}</span>
-                <span className="truncate">{t(`workflow.${stage}`)}</span>
-              </li>
-            );
-          })}
-        </ol>
-      )}
-
       {/* Tab bar */}
-      <div className="mb-6">
+      <div className="mb-4">
         <Tabs
           ariaLabel={t("pageTitle")}
           active={tab}
@@ -116,10 +81,8 @@ function SettlementTabs() {
         <BillableTab
           initialClientId={clientId}
           onClientPicked={() => goTo("billable")}
-          onProgress={setBillingStage}
           onIssued={(id) => {
             setOpenDocId(id);
-            setBillingStage("document");
             goTo("documents");
           }}
         />

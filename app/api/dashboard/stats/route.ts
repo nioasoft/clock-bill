@@ -91,11 +91,14 @@ export async function GET(_request: NextRequest) {
         billing_kind: string;
         amount: number;
         currency: string;
+        project_name: string;
+        client_name: string;
       }>(
         // Running timers (end_time NULL) are excluded — they'd show as 0:00.
         // `amount` is what the line will be billed at, in the client's currency;
         // 0 for non-billable and written-off work.
         `SELECT te.id, te.description, te.date, te.duration, te.project_id, te.billing_kind,
+                p.name AS project_name, c.name AS client_name,
                 COALESCE(c.currency, 'ILS') AS currency,
                 (CASE WHEN ${CHARGEABLE_SQL} THEN ${ENTRY_AMOUNT_SQL} ELSE 0 END)::float8 AS amount
          FROM time_entries te
@@ -266,7 +269,9 @@ export async function GET(_request: NextRequest) {
           formattedAmount: isItem || amount > 0
             ? formatCurrency(amount, entry.currency, locale)
             : null,
-          projectId: entry.project_id
+          projectId: entry.project_id,
+          projectName: entry.project_name,
+          clientName: entry.client_name
         };
       }),
       upcomingDeadlines: upcomingDeadlinesResult.rows.map(project => ({

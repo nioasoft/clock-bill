@@ -216,7 +216,6 @@
   },
   "Dashboard": {
     "pageTitle": "Welcome!",
-    "pageSubtitle": "This is your dashboard. Here you can manage your work hours and projects.",
     "gettingStarted": {
       "title": "Let's get started!",
       "subtitle": "Three quick steps to get up and running",
@@ -265,8 +264,7 @@
       "stopButton": "Stop timer"
     },
     "quickActions": {
-      "title": "Quick actions",
-      "subtitle": "Start a timer, add a billing item, or create a task"
+      "title": "Quick actions"
     },
     "quickTimer": {
       "title": "Quick timer",
@@ -286,7 +284,8 @@
       "allTasksLink": "All tasks"
     },
     "recentEntries": {
-      "title": "Recent entries"
+      "title": "Recent entries",
+      "viewAll": "View all"
     },
     "settlementsDue": {
       "title": "Settlements due",
@@ -359,7 +358,7 @@
     "reconciliation": {
       "attentionTitle": "Before you finish today",
       "completeTitle": "Today's work is recorded",
-      "summary": "{count} entries · {duration}",
+      "summary": "{count, plural, one {# entry} other {# entries}} · {duration}",
       "runningTimers": "{count} timers are still running",
       "missingEntry": "No work entry linked",
       "logWork": "Log missing work",
@@ -741,7 +740,6 @@
       }
     },
     "workspaceListTitle": "Client workspace",
-    "workspaceListDescription": "See who needs attention and move from tracked work to payment.",
     "searchLabel": "Search clients",
     "searchPlaceholder": "Search name, contact, email or phone",
     "filterLabel": "Filter clients",
@@ -764,7 +762,6 @@
     "hoursTracked": "{hours} tracked hours",
     "unbilledLabel": "Unbilled",
     "outstandingLabel": "Open documents",
-    "attentionHint": "Work or payment is waiting for the next step",
     "otherCurrencyHint": "Older documents in another currency are excluded",
     "openClient": "Open {name}",
     "clientDetails": "Client Details",
@@ -2401,12 +2398,6 @@
       "documents": "Documents",
       "report": "Ad-hoc report"
     },
-    "workflow": {
-      "ariaLabel": "Billing progress",
-      "client": "Client",
-      "work": "Work",
-      "document": "Document"
-    },
     "status": {
       "pending": "Pending",
       "partial": "Partially paid",
@@ -2590,7 +2581,8 @@
       "partlyInRetainer": "{duration} in the retainer",
       "dueDateLabel": "Payment due date",
       "dueDateFromTerms": "From the payment terms. You can change it for this document.",
-      "dueDateOptional": "Optional. You can set standard payment terms in the settings or on the client."
+      "dueDateOptional": "Optional. You can set standard payment terms in the settings or on the client.",
+      "waitingTitle": "Clients waiting to be billed"
     },
     "documents": {
       "loadErrorTitle": "We couldn't load the documents",

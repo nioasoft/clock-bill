@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { type TaskRecord } from "@/lib/tasks-types";
 import { appToday } from "@/lib/dates";
+import { useUserFormats } from "@/hooks/use-user-formats";
 
 interface TaskCardProps {
   task: TaskRecord;
@@ -41,6 +42,7 @@ function isOverdue(dueDate: string | null): boolean {
 export function TaskCard({ task, isTimerRunning, onClick }: TaskCardProps) {
   const tPriority = useTranslations("Tasks.priority");
   const t = useTranslations("Tasks.card");
+  const formats = useUserFormats();
   // A completed task is no longer urgent — drop the priority badge/tint on "done"
   // (calm the card once it's finished).
   const priority = task.status === "done" ? "normal" : task.priority;
@@ -60,7 +62,7 @@ export function TaskCard({ task, isTimerRunning, onClick }: TaskCardProps) {
                   {tPriority(priority)}
                 </span>
               )}
-              <span className="truncate font-sans font-medium text-foreground">{task.title}</span>
+              <span dir="auto" className="truncate font-sans font-medium text-foreground">{task.title}</span>
             </div>
             {isTimerRunning && (
               <span className="shrink-0 rounded-[var(--radius)] bg-primary px-1.5 py-0.5 text-xs text-primary-foreground">
@@ -68,7 +70,7 @@ export function TaskCard({ task, isTimerRunning, onClick }: TaskCardProps) {
               </span>
             )}
           </div>
-          <div className="mt-1 truncate text-sm text-muted-foreground">
+          <div dir="auto" className="mt-1 truncate text-sm text-muted-foreground">
             {task.clientName} · {task.projectName}
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -80,10 +82,10 @@ export function TaskCard({ task, isTimerRunning, onClick }: TaskCardProps) {
             {task.dueDate && (
               isOverdue(task.dueDate) ? (
                 <span className="rounded-[var(--radius)] bg-destructive px-1.5 py-0.5 text-destructive-foreground">
-                  {t("due", { date: task.dueDate })}
+                  {t("due", { date: formats.date(task.dueDate) })}
                 </span>
               ) : (
-                <span>{t("due", { date: task.dueDate })}</span>
+                <span>{t("due", { date: formats.date(task.dueDate) })}</span>
               )
             )}
             {task.tags.map((t) => (

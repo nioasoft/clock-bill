@@ -216,7 +216,6 @@
   },
   "Dashboard": {
     "pageTitle": "ברוך הבא!",
-    "pageSubtitle": "זהו הדשבורד שלך. כאן תוכל לנהל את שעות העבודה והפרויקטים שלך.",
     "gettingStarted": {
       "title": "בוא נתחיל!",
       "subtitle": "שלושה צעדים קצרים כדי להתחיל לעבוד",
@@ -265,8 +264,7 @@
       "stopButton": "עצור טיימר"
     },
     "quickActions": {
-      "title": "פעולות מהירות",
-      "subtitle": "התחל טיימר, הוסף פריט חיוב או צור משימה"
+      "title": "פעולות מהירות"
     },
     "quickTimer": {
       "title": "טיימר מהיר",
@@ -286,7 +284,8 @@
       "allTasksLink": "לכל המשימות"
     },
     "recentEntries": {
-      "title": "רשומות אחרונות"
+      "title": "רשומות אחרונות",
+      "viewAll": "לכל הרשומות"
     },
     "settlementsDue": {
       "title": "התחשבנויות לביצוע",
@@ -359,7 +358,7 @@
     "reconciliation": {
       "attentionTitle": "לפני שסוגרים את היום",
       "completeTitle": "העבודה של היום רשומה",
-      "summary": "{count} רשומות · {duration}",
+      "summary": "{count, plural, one {רשומה אחת} two {שתי רשומות} other {# רשומות}} · {duration}",
       "runningTimers": "{count} טיימרים עדיין פועלים",
       "missingEntry": "לא קושר רישום עבודה",
       "logWork": "רשום עבודה שחסרה",
@@ -741,7 +740,6 @@
       }
     },
     "workspaceListTitle": "מרחב הלקוחות",
-    "workspaceListDescription": "רואים מי צריך טיפול ומקדמים עבודה מתועדת עד לתשלום.",
     "searchLabel": "חיפוש לקוחות",
     "searchPlaceholder": "חיפוש לפי שם, איש קשר, אימייל או טלפון",
     "filterLabel": "סינון לקוחות",
@@ -764,7 +762,6 @@
     "hoursTracked": "{hours} שעות מתועדות",
     "unbilledLabel": "טרם חויב",
     "outstandingLabel": "מסמכים פתוחים",
-    "attentionHint": "יש עבודה או תשלום שמחכים לשלב הבא",
     "otherCurrencyHint": "מסמכים ישנים במטבע אחר אינם נכללים בסכום",
     "openClient": "פתיחת {name}",
     "clientDetails": "פרטי לקוח",
@@ -2401,12 +2398,6 @@
       "documents": "תעודות",
       "report": "דוח חד-פעמי"
     },
-    "workflow": {
-      "ariaLabel": "התקדמות החיוב",
-      "client": "לקוח",
-      "work": "עבודה",
-      "document": "מסמך"
-    },
     "status": {
       "pending": "ממתין",
       "partial": "שולם חלקית",
@@ -2590,7 +2581,8 @@
       "partlyInRetainer": "{duration} כלולות בריטיינר",
       "dueDateLabel": "תאריך יעד לתשלום",
       "dueDateFromTerms": "לפי תנאי התשלום. אפשר לשנות לתעודה הזאת.",
-      "dueDateOptional": "לא חובה. אפשר לקבוע תנאי תשלום קבועים בהגדרות או בכרטיס הלקוח."
+      "dueDateOptional": "לא חובה. אפשר לקבוע תנאי תשלום קבועים בהגדרות או בכרטיס הלקוח.",
+      "waitingTitle": "לקוחות שממתינים לחיוב"
     },
     "documents": {
       "loadErrorTitle": "לא הצלחנו לטעון את התעודות",

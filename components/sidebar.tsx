@@ -20,8 +20,7 @@ import {
 import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { GlobalSearch } from "./global-search";
-import { navItemDefs } from "@/lib/nav-items";
-import { ClockFaceMarks } from "@/components/ui/thematic-elements";
+import { isNavItemActive, navItemDefs } from "@/lib/nav-items";
 import { brandName } from "@/lib/brand";
 import { BrandMark } from "@/components/brand-mark";
 import { TrialPill } from "@/components/trial-pill";
@@ -94,13 +93,10 @@ export function Sidebar({
       } ${className}`}
     >
       {/* Logo/Brand with gradient */}
-      <div className={`flex items-center h-16 border-b border-sidebar-foreground/10 bg-gradient-to-b from-sidebar-foreground/5 to-transparent ${isCollapsed ? "px-3" : "px-4"}`}>
+      <div className={`flex items-center h-16 border-b border-sidebar-foreground/10 ${isCollapsed ? "px-3" : "px-4"}`}>
         <Link href="/" className="flex items-center gap-3">
-          <div className="w-12 h-12 relative flex items-center justify-center shrink-0">
-            <ClockFaceMarks size={40} color="#D4A04A" className="absolute inset-0 m-auto" />
-            <div className="w-10 h-10 bg-gradient-to-br from-accent to-accent/80 rounded-lg flex items-center justify-center relative z-10">
-              <BrandMark className="h-6 w-6 text-sidebar" />
-            </div>
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent">
+            <BrandMark className="h-6 w-6 text-accent-foreground" />
           </div>
           {!isCollapsed && (
             <span className="text-2xl font-display font-bold text-sidebar-foreground">{brandName(locale)}</span>
@@ -120,7 +116,7 @@ export function Sidebar({
         {navItemDefs
           .filter((item) => !item.adminOnly || userRole === "admin")
           .map((item) => {
-          const isActive = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href));
+          const isActive = isNavItemActive(item.href, pathname);
           const Icon = iconMap[item.iconName];
 
           const label = t(item.labelKey);
@@ -190,9 +186,9 @@ export function Sidebar({
           </div>
           {!isCollapsed && (
             <div className="flex flex-col min-w-0">
-              <span className="truncate text-sidebar-foreground/90">{displayName}</span>
+              <span dir="auto" className="truncate text-sidebar-foreground/90">{displayName}</span>
               {userEmail && userName?.trim() && (
-                <span className="truncate text-xs text-sidebar-foreground/40">{userEmail}</span>
+                <span dir="auto" className="truncate text-xs text-sidebar-foreground/60">{userEmail}</span>
               )}
             </div>
           )}

@@ -46,7 +46,7 @@ export function MobileNav({ userEmail, userName }: MobileNavProps) {
             type="button"
             onClick={() => setShowTimerModal(true)}
             aria-label={t("bar.startTimer")}
-            className="inline-flex min-h-11 touch-manipulation items-center gap-1.5 rounded-full border border-accent/80 bg-accent px-3.5 py-2 text-sm font-semibold text-accent-foreground shadow-sm transition-[background-color,border-color,transform] hover:bg-accent/90 active:scale-[0.98] motion-reduce:active:scale-100"
+            className="inline-flex min-h-11 touch-manipulation items-center gap-1.5 rounded-full border border-accent/80 bg-accent px-3.5 py-2 text-sm font-semibold text-accent-foreground transition-[background-color,border-color,transform] hover:bg-accent/90 active:scale-[0.98] motion-reduce:active:scale-100"
           >
             <Play className="h-4 w-4 fill-current" aria-hidden="true" />
             {t("bar.startTimer")}

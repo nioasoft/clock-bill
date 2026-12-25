@@ -148,7 +148,7 @@ export function AppLayout({ children }: AppLayoutProps) {
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex-1 overflow-x-hidden pb-16 motion-safe:animate-fade-in lg:pb-0"
+          className="flex-1 overflow-x-hidden pb-16 lg:pb-0"
         >
           <ErrorBoundary>{children}</ErrorBoundary>
         </main>

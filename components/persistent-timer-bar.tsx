@@ -83,7 +83,7 @@ export function PersistentTimerBar() {
           </div>
           <button
             onClick={() => setShowTimerModal(true)}
-            className="inline-flex min-h-11 touch-manipulation items-center gap-2 rounded-full border border-primary/80 bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition-[background-color,border-color,transform] hover:bg-primary-active active:scale-[0.98] motion-reduce:active:scale-100"
+            className="inline-flex min-h-11 touch-manipulation items-center gap-2 rounded-full border border-primary/80 bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition-[background-color,border-color,transform] hover:bg-primary-active active:scale-[0.98] motion-reduce:active:scale-100"
           >
             <Play className="h-3.5 w-3.5" aria-hidden="true" />
             {t("bar.startTimer")}

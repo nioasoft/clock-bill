@@ -35,16 +35,18 @@ export function TrialCard({ onUpgrade }: TrialCardProps) {
 
   return (
     <div
-      className={`rounded-[var(--radius-card)] border p-5 sm:p-6 ${cardClasses}`}
+      className={`flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-[var(--radius-card)] border px-4 py-3 ${cardClasses}`}
     >
-      <h3 className="font-semibold text-foreground mb-1">
+      <div className="min-w-0">
+      <h2 className="text-sm font-semibold text-foreground">
         {isActive ? t("cardHeading") : t("endedHeading")}
-      </h3>
-      <p className="text-sm text-muted-foreground mb-4">
+      </h2>
+      <p className="text-sm text-muted-foreground">
         {isActive
           ? t("cardBody", { days: view!.daysLeft })
           : t("endedBody", { limit: 1 })}
       </p>
+      </div>
       <Button onClick={onUpgrade}>{t("cardCta")}</Button>
     </div>
   );

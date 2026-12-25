@@ -99,11 +99,12 @@ export function Tabs({ tabs, active, onChange, ariaLabel, className = "" }: Tabs
             tabIndex={isActive ? 0 : -1}
             onClick={() => onChange(tab.key)}
             onKeyDown={(e) => {
-              // RTL-agnostic: ArrowRight always = next in array, ArrowLeft = prev.
-              if (e.key === "ArrowRight") {
+              // The arrows follow what is on screen: in RTL the next tab is on the left.
+              const rtl = getComputedStyle(e.currentTarget).direction === "rtl";
+              if (e.key === (rtl ? "ArrowLeft" : "ArrowRight")) {
                 e.preventDefault();
                 focusTab(i + 1);
-              } else if (e.key === "ArrowLeft") {
+              } else if (e.key === (rtl ? "ArrowRight" : "ArrowLeft")) {
                 e.preventDefault();
                 focusTab(i - 1);
               } else if (e.key === "Home") {
@@ -116,7 +117,7 @@ export function Tabs({ tabs, active, onChange, ariaLabel, className = "" }: Tabs
             }}
             className={`min-h-11 touch-manipulation whitespace-nowrap rounded-[calc(var(--radius)-2px)] px-4 py-2 text-sm font-semibold transition-[background-color,color,box-shadow] ${
               isActive
-                ? "bg-primary text-primary-foreground shadow-sm"
+                ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
             }`}
           >

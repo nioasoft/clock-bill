@@ -639,7 +639,7 @@ function ClientsPageContent() {
   return (
     <AppLayout>
       <PageContainer>
-        <PageHeader title={t("pageTitle")}>
+        <PageHeader title={t("pageTitle")} inlineAction>
           <Button
             onClick={() => {
               if (showForm) {
@@ -653,7 +653,7 @@ function ClientsPageContent() {
             {showForm ? t("cancel") : t("newClientButton")}
           </Button>
         </PageHeader>
-        {plan && <PlanUsageBanner active={plan.activeCount} limit={plan.clientLimit} />}
+        {plan && plan.clientLimit !== null && <PlanUsageBanner active={plan.activeCount} limit={plan.clientLimit} />}
         {/* Add/Edit Client Form */}
         {showForm && (
           <div className="mb-8 rounded-[var(--radius-card)] border border-border bg-card p-6 sm:p-8 motion-safe:animate-scale-in">
@@ -1051,15 +1051,10 @@ function ClientsPageContent() {
         )}
 
         <section aria-labelledby="clients-list-title" className="space-y-4">
-          <div className="flex flex-col gap-3 border-b border-border pb-4 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <h2 id="clients-list-title" className="font-display text-lg font-semibold text-foreground">
-                {t("workspaceListTitle")}
-              </h2>
-              <p className="mt-1 text-sm text-muted-foreground">{t("workspaceListDescription")}</p>
-            </div>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <div className="relative min-w-0 sm:w-72">
+          <h2 id="clients-list-title" className="sr-only">{t("workspaceListTitle")}</h2>
+          <div>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="relative min-w-0 sm:w-80">
                 <label htmlFor="client-search" className="sr-only">{t("searchLabel")}</label>
                 <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                 <input
@@ -1073,16 +1068,16 @@ function ClientsPageContent() {
                   className={`${fieldClass(false)} ps-10`}
                 />
               </div>
-              <div className="inline-flex min-h-11 rounded-[var(--radius)] border border-border bg-card p-1" aria-label={t("filterLabel")}>
+              <div className="flex min-h-11 rounded-[var(--radius)] border border-border bg-surface p-1" role="group" aria-label={t("filterLabel")}>
                 {(["active", "attention", "archived"] as const).map((filter) => (
                   <button
                     key={filter}
                     type="button"
                     aria-pressed={clientFilter === filter}
                     onClick={() => setClientFilter(filter)}
-                    className={`rounded-[calc(var(--radius)-0.25rem)] px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    className={`min-h-11 flex-1 whitespace-nowrap rounded-[calc(var(--radius)-2px)] px-4 py-2 text-sm font-semibold sm:flex-initial transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                       clientFilter === filter
-                        ? "bg-foreground text-background"
+                        ? "bg-primary text-primary-foreground"
                         : "text-muted-foreground hover:bg-surface hover:text-foreground"
                     }`}
                   >
@@ -1129,12 +1124,11 @@ function ClientsPageContent() {
               </div>
               <ul className="divide-y divide-border">
                 {filteredClients.map((client) => {
-                  const needsAttention = client.unbilledTotal > 0 || client.outstandingTotal > 0;
                   return (
-                    <li key={client.id} className="group p-4 transition-colors hover:bg-surface/70 lg:grid lg:grid-cols-[minmax(14rem,1.6fr)_minmax(9rem,1fr)_minmax(7rem,0.7fr)_minmax(13rem,1.2fr)_3rem] lg:items-center lg:gap-5 lg:px-5 lg:py-4">
-                      <div className="min-w-0">
+                    <li key={client.id} className="group grid grid-cols-2 gap-x-3 gap-y-3 p-4 transition-colors hover:bg-card-elevated lg:grid-cols-[minmax(14rem,1.6fr)_minmax(9rem,1fr)_minmax(7rem,0.7fr)_minmax(13rem,1.2fr)_3rem] lg:items-center lg:gap-5 lg:px-5 lg:py-4">
+                      <div className="col-span-2 min-w-0 lg:col-span-1">
                         <div className="flex items-center gap-2">
-                          <Link href={`/clients/${client.id}`} className="truncate font-semibold text-foreground underline-offset-4 hover:underline">
+                          <Link href={`/clients/${client.id}`} dir="auto" className="truncate font-semibold text-foreground underline-offset-4 hover:underline">
                             {client.name}
                           </Link>
                           {lockedIds.has(client.id) && (
@@ -1151,7 +1145,7 @@ function ClientsPageContent() {
                         </div>
                       </div>
 
-                      <div className="mt-4 lg:mt-0">
+                      <div>
                         <span className="text-xs text-muted-foreground lg:sr-only">{t("colBillingModel")}</span>
                         <p className="mt-1 text-sm font-medium text-foreground lg:mt-0">
                           {client.isRetainer
@@ -1160,16 +1154,16 @@ function ClientsPageContent() {
                               ? t("billingModelHourly", { amount: formatCurrency(client.defaultRate, client.currency, locale) })
                               : t("billingModelFlexible")}
                         </p>
-                        <p className="mt-0.5 text-xs text-muted-foreground"><bdi>{client.currency}</bdi></p>
+                        {(client.isRetainer || !client.defaultRate) && <p className="mt-0.5 text-xs text-muted-foreground"><bdi>{client.currency}</bdi></p>}
                       </div>
 
-                      <div className="mt-4 lg:mt-0">
+                      <div>
                         <span className="text-xs text-muted-foreground lg:sr-only">{t("colProjects")}</span>
                         <p className="mt-1 text-sm font-medium text-foreground lg:mt-0">{t("activeProjectsCount", { active: client.activeProjectCount, total: client.projectCount })}</p>
                         <p className="mt-0.5 text-xs text-muted-foreground">{t("hoursTracked", { hours: Number(client.totalHours).toFixed(1) })}</p>
                       </div>
 
-                      <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border pt-4 lg:mt-0 lg:border-0 lg:pt-0">
+                      <div className="col-span-2 grid grid-cols-2 gap-3 border-t border-border pt-3 lg:col-span-1 lg:border-0 lg:pt-0">
                         <div>
                           <p className="text-xs text-muted-foreground">{t("unbilledLabel")}</p>
                           <p className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-foreground"><bdi>{formatCurrency(client.unbilledTotal, client.currency, locale)}</bdi></p>
@@ -1178,14 +1172,12 @@ function ClientsPageContent() {
                           <p className="text-xs text-muted-foreground">{t("outstandingLabel")}</p>
                           <p className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${client.outstandingTotal > 0 ? "text-warning" : "text-foreground"}`}><bdi>{formatCurrency(client.outstandingTotal, client.currency, locale)}</bdi></p>
                         </div>
-                        {(needsAttention || client.hasOtherCurrency) && (
-                          <p className="col-span-2 text-xs text-muted-foreground">
-                            {client.hasOtherCurrency ? t("otherCurrencyHint") : t("attentionHint")}
-                          </p>
+                        {client.hasOtherCurrency && (
+                          <p className="col-span-2 text-xs text-muted-foreground">{t("otherCurrencyHint")}</p>
                         )}
                       </div>
 
-                      <div className="mt-4 flex items-center justify-end lg:mt-0">
+                      <div className={`col-span-2 items-center justify-end lg:col-span-1 lg:flex ${lockedIds.has(client.id) ? "flex" : "hidden"}`}>
                         {lockedIds.has(client.id) ? (
                           <Button onClick={() => handleMakeActive(client.id)} disabled={makingActiveId === client.id} size="sm">
                             {makingActiveId === client.id ? t("saving") : t("usage.makeActive")}

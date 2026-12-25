@@ -44,3 +44,9 @@ export const navItemDefs: NavItemDef[] = [
   { labelKey: "settings", href: "/settings", iconName: "Settings" },
   { labelKey: "admin", href: "/admin", iconName: "Shield", adminOnly: true },
 ];
+
+/** Whether a nav item is the section being viewed. "/" shows the dashboard too. */
+export function isNavItemActive(href: string, pathname: string): boolean {
+  if (href === "/") return pathname === "/" || pathname === "/dashboard";
+  return pathname === href || pathname.startsWith(`${href}/`);
+}

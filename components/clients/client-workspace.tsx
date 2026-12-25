@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { ArrowUpLeft, BriefcaseBusiness, CalendarClock, Mail, Phone, Plus, ReceiptText, TimerReset } from "lucide-react";
+import { ArrowUpLeft, BriefcaseBusiness, CalendarClock, Mail, Pencil, Phone, Plus, ReceiptText, TimerReset } from "lucide-react";
 import { Link } from "@/src/i18n/navigation";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { CURRENCY_SYMBOLS, formatCurrency } from "@/lib/currency";
@@ -122,7 +122,10 @@ export function ClientWorkspace({
               <Link href={`/projects?create=true&clientId=${client.id}`} className={buttonVariants({ variant: "outline" })}>
                 <Plus className="h-4 w-4" aria-hidden="true" />{t("newProject")}
               </Link>
-              <Button variant="ghost" onClick={onEditDetails}>{t("editDetails")}</Button>
+              <Button variant="ghost" className="px-3" onClick={onEditDetails} aria-label={t("editDetails")} title={t("editDetails")}>
+                <Pencil className="h-4 w-4" aria-hidden="true" />
+                <span className="hidden sm:inline">{t("editDetails")}</span>
+              </Button>
             </div>
           )}
         </div>
@@ -188,7 +191,7 @@ export function ClientWorkspace({
               </div>
               {overviewData.money.hasOtherCurrency && <span className="text-xs text-muted-foreground">{t("moneyTrail.otherCurrency")}</span>}
             </div>
-            <dl className="mt-4 grid overflow-hidden rounded-[var(--radius-card)] border border-border sm:grid-cols-2 lg:grid-cols-4">
+            <dl className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-card)] border border-border bg-border lg:grid-cols-4">
               <MoneyStage icon={BriefcaseBusiness} label={t("moneyTrail.tracked")} value={t("hours", { hours: overviewData.totalHours.toFixed(1) })} />
               <MoneyStage icon={CalendarClock} label={t("moneyTrail.unbilled")} value={formatCurrency(overviewData.money.unbilled, overviewData.currency, locale)} />
               <MoneyStage icon={ReceiptText} label={t("moneyTrail.outstanding")} value={formatCurrency(overviewData.money.outstanding, overviewData.currency, locale)} warn={overviewData.money.outstanding > 0} />
@@ -407,9 +410,9 @@ export function ClientWorkspace({
 
 function MoneyStage({ icon: Icon, label, value, warn = false }: { icon: typeof BriefcaseBusiness; label: string; value: string; warn?: boolean }) {
   return (
-    <div className="border-b border-border p-4 last:border-b-0 sm:[&:nth-child(odd)]:border-e sm:[&:nth-child(-n+2)]:border-b lg:border-b-0 lg:border-e lg:last:border-e-0">
+    <div className="min-w-0 bg-background p-3 sm:p-4">
       <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><Icon className="h-4 w-4" aria-hidden="true" />{label}</dt>
-      <dd className={`mt-2 font-mono text-lg font-semibold tabular-nums ${warn ? "text-warning" : "text-foreground"}`}><bdi>{value}</bdi></dd>
+      <dd className={`mt-2 font-mono text-base font-semibold tabular-nums sm:text-lg ${warn ? "text-warning" : "text-foreground"}`}><bdi>{value}</bdi></dd>
     </div>
   );
 }

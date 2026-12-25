@@ -50,26 +50,26 @@ export function OpenForCollectionCard() {
   if (totals.length === 0) return null;
 
   return (
-    <div className="bg-card border border-border/50 rounded-[var(--radius-card)] p-6">
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="font-display text-xl font-semibold text-foreground">{t("openForCollection.title")}</h3>
-        <Link href="/reports?tab=documents" className="text-sm font-medium text-primary hover:underline min-h-[44px] flex items-center">
-          {t("openForCollection.viewAll")}
-        </Link>
-      </div>
-      <ul className="space-y-2">
+    <section
+      aria-labelledby="open-for-collection-title"
+      className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2 rounded-[var(--radius-card)] border border-border bg-card px-4 py-3 sm:px-5"
+    >
+      <h2 id="open-for-collection-title" className="text-base font-semibold text-foreground">{t("openForCollection.title")}</h2>
+      <ul className="order-last flex w-full flex-wrap items-center gap-x-8 gap-y-2 sm:order-none sm:w-auto sm:flex-1">
         {totals.map((c) => (
-          <li key={c.currency} className="flex items-center justify-between">
-            <span className="text-sm text-muted-foreground">{c.currency}</span>
-            <span className="text-end">
-              <bdi className="block font-mono text-lg font-bold tabular-nums text-foreground">{c.amountLabel}</bdi>
-              {c.overdueLabel && (
-                <span className="text-xs font-medium text-destructive">{t("openForCollection.overdue", { amount: c.overdueLabel })}</span>
-              )}
-            </span>
+          <li key={c.currency} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <bdi className="font-mono text-xl font-bold tabular-nums text-foreground">{c.amountLabel}</bdi>
+            {c.overdueLabel && (
+              <span className="rounded-[var(--radius)] border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
+                {t("openForCollection.overdue", { amount: `\u2068${c.overdueLabel}\u2069` })}
+              </span>
+            )}
           </li>
         ))}
       </ul>
-    </div>
+      <Link href="/reports?tab=documents" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">
+        {t("openForCollection.viewAll")}
+      </Link>
+    </section>
   );
 }

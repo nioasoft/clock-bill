@@ -56,7 +56,7 @@ export function DailyReconciliation({ onLogWork, onLogTask, refreshKey }: DailyR
   useEffect(() => { void load(refreshKey > 0); }, [load, refreshKey]);
 
   if (state === "loading") {
-    return <div className="mb-5 rounded-[var(--radius-card)] border border-border bg-card p-4" aria-hidden="true"><Skeleton className="h-5 w-40" /><Skeleton className="mt-3 h-4 w-64" /></div>;
+    return <div className="mb-4 rounded-[var(--radius-card)] border border-border bg-card px-4 py-3" aria-hidden="true"><Skeleton className="h-5 w-64" /></div>;
   }
 
   if (state === "error") {
@@ -72,13 +72,13 @@ export function DailyReconciliation({ onLogWork, onLogTask, refreshKey }: DailyR
   const needsAttention = data.runningTimerCount > 0 || data.unloggedCompletedTasks.length > 0;
 
   return (
-    <section className={`mb-5 rounded-[var(--radius-card)] border p-4 sm:p-5 ${needsAttention ? "border-warning/30 bg-warning/5" : "border-success/25 bg-success/5"}`} aria-labelledby="daily-reconciliation-title">
+    <section className={`mb-4 rounded-[var(--radius-card)] border px-4 ${needsAttention ? "border-warning/30 bg-warning/5 py-4" : "border-border bg-card py-2.5"}`} aria-labelledby="daily-reconciliation-title">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 gap-3">
           {needsAttention ? <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" /> : <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden="true" />}
-          <div className="min-w-0">
-            <h2 id="daily-reconciliation-title" className="font-semibold text-foreground">{needsAttention ? t("attentionTitle") : t("completeTitle")}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{t("summary", { count: data.entryCount, duration: formatDuration(data.minutes, locale) })}</p>
+          <div className={needsAttention ? "min-w-0" : "flex min-w-0 flex-wrap items-baseline gap-x-3"}>
+            <h2 id="daily-reconciliation-title" className="text-sm font-semibold text-foreground">{needsAttention ? t("attentionTitle") : t("completeTitle")}</h2>
+            <p className="text-sm text-muted-foreground">{t("summary", { count: data.entryCount, duration: formatDuration(data.minutes, locale) })}</p>
           </div>
         </div>
         {needsAttention && <Button onClick={onLogWork}>{t("logWork")}</Button>}

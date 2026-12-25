@@ -14,7 +14,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { MonthField } from "@/components/ui/month-field";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SimpleSelect } from "@/components/ui/simple-select";
-import { Users, FileText } from "lucide-react";
+import { FileText } from "lucide-react";
+import { ClientsToBill } from "./ClientsToBill";
 import { computedKey, FixedChargeLines, type ComputedRow } from "./FixedChargeLines";
 import { OutsidePeriodNotice, type OutsidePeriod } from "./OutsidePeriodNotice";
 import { useApiErrorMessage } from "./useApiErrorMessage";
@@ -82,14 +83,12 @@ export default function BillableTab({
   initialClientId = "",
   onClientPicked,
   onIssued,
-  onProgress,
 }: {
   /** Client from a deep link: opens on all of their unbilled work, ticked. */
   initialClientId?: string;
   /** The user picked a client by hand, so the deep link no longer applies. */
   onClientPicked?: () => void;
   onIssued?: (documentId: string) => void;
-  onProgress?: (stage: "client" | "work" | "document") => void;
 }) {
   const t = useTranslations("Reports");
   const apiError = useApiErrorMessage();
@@ -250,11 +249,6 @@ export default function BillableTab({
   const selectionCount = selectedEntryIds.size + selectedComputed.size;
   const nothingSelected = selectionCount === 0;
 
-  useEffect(() => {
-    if (!clientId) onProgress?.("client");
-    else if (nothingSelected) onProgress?.("work");
-    else onProgress?.("document");
-  }, [clientId, nothingSelected, onProgress]);
 
   const handleIssue = async () => {
     if (!data || nothingSelected || issuing) return;
@@ -308,9 +302,9 @@ export default function BillableTab({
   return (
     <div className="pb-36 lg:pb-28">
       {/* Filter bar — compact, inline labels, in a card (matches Entries). */}
-      <div className="mb-6 rounded-[var(--radius-card)] border border-border bg-card p-4">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <div className="flex items-center gap-2">
+      <div className="mb-4 rounded-[var(--radius-card)] border border-border bg-card p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-6">
+          <div className="flex items-center gap-3">
             <label htmlFor="billClient" className="text-sm font-medium text-foreground whitespace-nowrap">
               {t("billable.clientLabel")}
             </label>
@@ -329,14 +323,14 @@ export default function BillableTab({
           </div>
 
           {/* Month vs. date-range mode */}
-          <div className="inline-flex rounded-[var(--radius)] border border-border p-0.5">
+          <div className="flex rounded-[var(--radius)] border border-border bg-surface p-1">
             {MODES.map((mode) => (
               <button
                 key={mode.value}
                 type="button"
                 aria-pressed={filterMode === mode.value}
                 onClick={() => setFilterMode(mode.value)}
-                className={`min-h-11 px-3 py-2 text-sm rounded-[calc(var(--radius)-2px)] transition-colors ${
+                className={`min-h-11 flex-1 whitespace-nowrap rounded-[calc(var(--radius)-2px)] px-3 py-2 text-sm font-semibold transition-colors sm:flex-initial ${
                   filterMode === mode.value ? "bg-primary text-primary-foreground" : "text-muted-foreground"
                 }`}
               >
@@ -347,7 +341,7 @@ export default function BillableTab({
 
           {filterMode === "month" ? (
             <div className="flex items-center gap-2">
-              <label htmlFor="billMonth" className="text-sm font-medium text-foreground whitespace-nowrap">
+              <label htmlFor="billMonth" className="sr-only sm:not-sr-only sm:whitespace-nowrap sm:text-sm sm:font-medium sm:text-foreground">
                 {t("billable.monthLabel")}
               </label>
               <MonthField
@@ -413,9 +407,14 @@ export default function BillableTab({
 
       {/* States */}
       {!clientId && (
-        <div className="rounded-[var(--radius-card)] border border-border bg-card">
-          <EmptyState icon={Users} message={t("billable.pickClientPrompt")} />
-        </div>
+        <ClientsToBill
+          onPick={(id) => {
+            // The row's amount is everything unbilled, so open exactly that.
+            setClientId(id);
+            setFilterMode("all");
+            onClientPicked?.();
+          }}
+        />
       )}
 
       {clientId && state === "loading" && <BillableSkeleton />}
@@ -441,7 +440,7 @@ export default function BillableTab({
           {data.entries.length > 0 && (
             <div className="rounded-[var(--radius-card)] border border-border bg-card overflow-hidden">
               <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-3">
-                <h3 className="font-semibold">{t("billable.entriesHeading")}</h3>
+                <h2 className="text-base font-semibold text-foreground">{t("billable.entriesHeading")}</h2>
                 <label className="flex items-center gap-2 cursor-pointer text-sm text-muted-foreground min-h-[44px]">
                   <input
                     type="checkbox"
@@ -465,7 +464,7 @@ export default function BillableTab({
                   const covered = billedMinutes - chargedMinutes;
                   return (
                     <li key={entry.id}>
-                      <label className="flex items-start gap-3 p-4 min-h-[44px] cursor-pointer hover:bg-muted/40 transition-colors">
+                      <label className="flex items-start gap-3 px-4 py-3 min-h-[44px] cursor-pointer hover:bg-muted/40 transition-colors">
                         <input
                           type="checkbox"
                           checked={selected}
@@ -517,7 +516,7 @@ export default function BillableTab({
                               )}
                           </div>
                         </div>
-                        <span className="text-sm font-semibold text-foreground tabular-nums whitespace-nowrap">
+                        <span className="font-mono text-sm font-semibold text-foreground tabular-nums whitespace-nowrap">
                           {entry.discount_percent ? (
                             <span className="me-1.5 inline-flex rounded-full bg-success/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-success">
                               {t("billable.discountBadge", { percent: entry.discount_percent })}
@@ -557,14 +556,14 @@ export default function BillableTab({
 
       {/* Sticky footer — aligns with the content column on desktop by honoring
           the sidebar width (var set in AppLayout); full-width on mobile. */}
-      <div
+      {clientId && state === "ready" && hasItems && <div
         className="fixed inset-x-0 bottom-16 lg:bottom-0 z-40 border-t border-border bg-card/95 backdrop-blur transition-[margin] duration-200 lg:[margin-inline-start:var(--app-sidebar-w)]"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">{t("billable.selectedTotal")}</p>
-            <p className="text-lg font-bold text-foreground tabular-nums">
+            <p className="font-mono text-lg font-bold text-foreground tabular-nums">
               {formatCurrency(selectedTotal, clientCurrency, locale)}
             </p>
           </div>
@@ -583,7 +582,7 @@ export default function BillableTab({
             )}
           </Button>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
