@@ -6,9 +6,9 @@ import { getUser } from "@/lib/auth";
 import { parseBody } from "@/lib/api-validation";
 import { patchChargeDocumentSchema } from "@/lib/schemas/charge-documents";
 import { buildLineFromEntry, chargeDocActions, computeDocumentTotal, type BillableEntry } from "@/lib/charge-documents";
-import { EFFECTIVE_RATE_SQL, PROFILE_JOIN_SQL } from "@/lib/entry-pricing";
+import { EFFECTIVE_RATE_SQL, PROFILE_JOIN_SQL, RETAINER_MINUTES_SQL, ROUNDED_MINUTES_SQL } from "@/lib/entry-pricing";
 import { resolveRounding } from "@/lib/rounding";
-import { documentBalance, recomputeChargeStatus } from "@/lib/charge-documents-server";
+import { claimEntries, documentBalance, recomputeChargeStatus } from "@/lib/charge-documents-server";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -21,7 +21,8 @@ export async function GET(_request: NextRequest, ctx: Ctx) {
     const { query } = await import("@/lib/db");
 
     const doc = await query(
-      `SELECT d.*, c.name AS client_name, c.document_language AS client_document_language,
+      `SELECT d.*, d.due_date::text AS due_date,
+              (SELECT up.payment_reminders_enabled FROM user_profiles up WHERE up.user_id = d.user_id) AS payment_reminders_enabled, c.name AS client_name, c.document_language AS client_document_language,
               c.email AS client_email
          FROM charge_documents d
          JOIN clients c ON d.client_id = c.id
@@ -50,23 +51,43 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
     const { id } = await ctx.params;
     const parsed = await parseBody(request, patchChargeDocumentSchema);
     if (!parsed.ok) return parsed.response;
-    const { notes, editLine, removeLineId, removeMode, addTimeEntryId, summaryMode, showDateRange, discount } = parsed.data;
+    const { notes, editLine, removeLineId, removeMode, addTimeEntryId, summaryMode, showDateRange, discount, dueDate, remindersEnabled } = parsed.data;
+    // Extending a deadline doesn't change what the client approved.
+    const collectionOnly = Object.keys(parsed.data).every((key) => key === "dueDate" || key === "remindersEnabled");
     const { withTransaction } = await import("@/lib/db");
 
     const total = await withTransaction(async (client: PoolClient) => {
       const doc = await client.query(
-        `SELECT id, client_id, status, approved_at FROM charge_documents WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+        `SELECT id, client_id, status, approved_at, document_language FROM charge_documents WHERE id = $1 AND user_id = $2 FOR UPDATE`,
         [id, user.id]
       );
       if (doc.rowCount === 0) throw new Error("NOT_FOUND");
       const approved = Boolean(doc.rows[0].approved_at);
-      if (!chargeDocActions({ status: doc.rows[0].status, approved, paidSum: 0 }).edit) {
+      const actions = chargeDocActions({ status: doc.rows[0].status, approved, paidSum: 0 });
+      if (!(collectionOnly ? actions.addPayment : actions.edit)) {
         throw new Error(approved ? "APPROVED" : "LOCKED");
       }
       const clientId: string = doc.rows[0].client_id;
 
       if (typeof notes !== "undefined") {
         await client.query(`UPDATE charge_documents SET notes = $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`, [notes, id, user.id]);
+      }
+
+      if (dueDate !== undefined) {
+        // A new deadline starts its reminders over.
+        await client.query(
+          `UPDATE charge_documents
+              SET last_reminder_stage = CASE WHEN due_date IS NOT DISTINCT FROM $1::date THEN last_reminder_stage END,
+                  due_date = $1::date, updated_at = NOW()
+            WHERE id = $2 AND user_id = $3`,
+          [dueDate, id, user.id]
+        );
+      }
+      if (remindersEnabled !== undefined) {
+        await client.query(
+          `UPDATE charge_documents SET reminders_enabled = $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
+          [remindersEnabled, id, user.id]
+        );
       }
 
       if (typeof showDateRange !== "undefined") {
@@ -107,7 +128,7 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
           // the billable pool. Default ('return') just frees it.
           await client.query(
             `UPDATE time_entries
-                SET charge_document_id = NULL,
+                SET charge_document_id = NULL, retainer_overage_minutes = NULL, retainer_overage_rate = NULL, retainer_covered_minutes = NULL,
                     written_off_at = CASE WHEN $3 THEN NOW() ELSE written_off_at END,
                     updated_at = NOW()
               WHERE id = $1 AND user_id = $2`,
@@ -117,9 +138,11 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
       }
 
       if (addTimeEntryId) {
+        // Same lock as issuing: retainer hours must not be used up twice.
+        await client.query(`SELECT id FROM clients WHERE id = $1 AND user_id = $2 FOR UPDATE`, [clientId, user.id]);
         const er = await client.query(
           `SELECT te.id, te.date::text AS "date", te.description, te.notes, te.billing_kind AS "billingKind", te.duration,
-                  te.quantity, ${EFFECTIVE_RATE_SQL} AS "rate", te.rate_label AS "rateLabel", te.item_ref AS "itemRef", te.unit AS "unit",
+                  te.quantity, ${EFFECTIVE_RATE_SQL} AS "rate", ${RETAINER_MINUTES_SQL} AS "retainerMinutes", ${ROUNDED_MINUTES_SQL}::int AS "roundedMinutes", te.rate_label AS "rateLabel", te.item_ref AS "itemRef", te.unit AS "unit",
                   te.discount_percent AS "discountPercent",
                   p.name AS "projectName",
                   p.billing_rounding AS "projectRounding",
@@ -152,7 +175,7 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
             row.clientRounding,
             baseRow.rows[0]?.base ?? null
           ),
-        });
+        }, doc.rows[0].document_language === "en" ? "en" : "he");
         await client.query(
           `INSERT INTO charge_document_lines
              (id, user_id, document_id, source_type, time_entry_id, period_month, date, label,
@@ -161,7 +184,7 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
           [user.id, id, l.sourceType, l.timeEntryId, l.periodMonth, l.date, l.label, l.description,
            l.notes, l.itemRef, l.billingKind, l.quantity, l.rate, l.amount, l.discountPercent, l.unit, l.projectName]
         );
-        await client.query(`UPDATE time_entries SET charge_document_id = $1 WHERE id = $2 AND user_id = $3 AND charge_document_id IS NULL AND written_off_at IS NULL`, [id, addTimeEntryId, user.id]);
+        if (!(await claimEntries(client, user.id, id, [row]))) throw new Error("ENTRY_UNAVAILABLE");
       }
 
       const sum = await client.query(`SELECT amount FROM charge_document_lines WHERE document_id = $1 AND user_id = $2`, [id, user.id]);

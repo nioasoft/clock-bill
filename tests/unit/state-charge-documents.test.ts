@@ -63,7 +63,7 @@ run("charge-document state machine (spec)", [
   }],
   ["create checks the claim rowCount → 409 instead of silent/500", () => {
     // The pre-check at the SELECT already throws it; the CLAIM UPDATE must too.
-    const claim = createRoute.slice(createRoute.indexOf("UPDATE time_entries SET charge_document_id = $1"));
-    ok(/rowCount[\s\S]{0,200}ENTRY_STATE_CHANGED/.test(claim.slice(0, 600)), "claim UPDATE rowCount is ignored");
+    ok(/!\(await claimEntries\([\s\S]{0,120}ENTRY_STATE_CHANGED/.test(createRoute), "a failed claim is ignored");
+    ok(/rowCount === entries\.length/.test(src("lib", "charge-documents-server.ts")), "claim UPDATE rowCount is ignored");
   }],
 ]);

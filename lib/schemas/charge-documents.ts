@@ -64,6 +64,8 @@ export const createChargeDocumentSchema = z
     /** Omitted = the user's preferred template. */
     pdfTemplate: z.enum(KNOWN_TEMPLATES).optional(),
     notes: z.string().max(2000).nullish(),
+    /** Omitted = from the payment terms; null = no due date. */
+    dueDate: isoDate.nullable().optional(),
     timeEntryIds: z.array(z.string().min(1)).max(MAX_TIME_ENTRIES).default([]),
     computedLines: z.array(computedLineSchema).max(MAX_COMPUTED_LINES).default([]),
   })
@@ -94,6 +96,9 @@ export const patchChargeDocumentSchema = z
     // Whether the document header shows the items' date range.
     showDateRange: z.boolean().optional(),
     discount: discountSchema.optional(),
+    /** Collection settings: also editable on an approved document. */
+    dueDate: isoDate.nullable().optional(),
+    remindersEnabled: z.boolean().optional(),
   })
   .refine(
     (d) =>
@@ -103,7 +108,9 @@ export const patchChargeDocumentSchema = z
       d.addTimeEntryId !== undefined ||
       d.summaryMode !== undefined ||
       d.showDateRange !== undefined ||
-      d.discount !== undefined,
+      d.discount !== undefined ||
+      d.dueDate !== undefined ||
+      d.remindersEnabled !== undefined,
     { message: "נא לספק לפחות שדה אחד לעדכון" }
   );
 

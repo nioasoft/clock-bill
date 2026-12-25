@@ -1,9 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { appToday } from "@/lib/dates";
+import { addMoney } from "@/lib/money";
+import { loadOpenFeeTotals } from "@/lib/recurring-fees";
+import { PAYMENT_TERMS } from "@/lib/payment-terms";
+import { PERIOD_MONTH } from "@/lib/schemas/charge-documents";
 import { getUser } from "@/lib/auth";
 import { parseBody } from "@/lib/api-validation";
 import { clientRatesSchema } from "@/lib/schemas/rates";
-import { EFFECTIVE_RATE_SQL, PROFILE_JOIN_SQL } from "@/lib/entry-pricing";
+import { EFFECTIVE_RATE_SQL, PROFILE_JOIN_SQL, RETAINER_MINUTES_SQL } from "@/lib/entry-pricing";
 import { createLogger } from "@/lib/logger";
 import { summarizeClientMoney, type ClientMoneyDocument, type ClientMoneyEntry } from "@/lib/client-money-summary";
 
@@ -30,9 +35,13 @@ const createClientSchema = z.object({
   vatMode: z.enum(["add", "exempt"]).nullish(),
   settlementBillingDay: z.number().int().min(1).max(31).nullish(),
   isRetainer: z.boolean().nullish(),
-  retainerHours: z.number().nullish(),
-  retainerMonthlyFee: z.number().nullish(),
-  overageRate: z.number().nullish(),
+  retainerHours: z.number().min(0).max(744).nullish(),
+  retainerMonthlyFee: z.number().min(0).nullish(),
+  overageRate: z.number().min(0).nullish(),
+  /** First month the retainer covers; defaults to the current one. */
+  retainerStartMonth: z.string().regex(PERIOD_MONTH, "חודש לא תקין").nullish(),
+  /** null = the business default. */
+  paymentTerms: z.enum(PAYMENT_TERMS).nullish(),
   notes: z.string().max(5000).nullish(),
   rates: clientRatesSchema.nullish(),
 });
@@ -73,6 +82,8 @@ export async function GET(_request: NextRequest) {
       retainer_hours: number | null;
       retainer_monthly_fee: number | null;
       overage_rate: number | null;
+      retainer_start_month: string | null;
+      payment_terms: string | null;
       notes: string | null;
       is_active: boolean;
       created_at: string;
@@ -81,7 +92,7 @@ export async function GET(_request: NextRequest) {
       active_project_count: number;
     }>(
       `SELECT c.id, c.name, c.contact_name, c.email, c.phone, c.address, c.default_rate,
-              c.currency, c.billing_rounding, c.document_language, c.vat_mode, c.settlement_billing_day, c.is_retainer, c.retainer_hours, c.retainer_monthly_fee, c.overage_rate,
+              c.currency, c.billing_rounding, c.document_language, c.vat_mode, c.settlement_billing_day, c.is_retainer, c.retainer_hours, c.retainer_monthly_fee, c.overage_rate, c.retainer_start_month, c.payment_terms,
               c.notes, c.is_active, c.created_at,
               COALESCE(SUM(te.duration), 0) / 60.0 as total_hours,
               COUNT(DISTINCT p.id)::int AS project_count,
@@ -91,14 +102,15 @@ export async function GET(_request: NextRequest) {
        LEFT JOIN time_entries te ON te.project_id = p.id
        WHERE c.user_id = $1
        GROUP BY c.id, c.name, c.contact_name, c.email, c.phone, c.address, c.default_rate,
-              c.currency, c.billing_rounding, c.document_language, c.vat_mode, c.settlement_billing_day, c.is_retainer, c.retainer_hours, c.retainer_monthly_fee, c.overage_rate,
+              c.currency, c.billing_rounding, c.document_language, c.vat_mode, c.settlement_billing_day, c.is_retainer, c.retainer_hours, c.retainer_monthly_fee, c.overage_rate, c.retainer_start_month, c.payment_terms,
               c.notes, c.is_active, c.created_at
        ORDER BY c.created_at DESC
        LIMIT 5000`,
       [user.id]
     );
 
-    const [profileResult, entryResult, documentResult] = await Promise.all([
+    const [openFees, profileResult, entryResult, documentResult] = await Promise.all([
+      loadOpenFeeTotals({ query }, { userId: user.id }, appToday().slice(0, 7)),
       query<{ default_billing_rounding: string | null }>(
         "SELECT default_billing_rounding FROM user_profiles WHERE user_id = $1",
         [user.id]
@@ -106,7 +118,7 @@ export async function GET(_request: NextRequest) {
       query<ClientMoneyEntry & Record<string, unknown>>(
         `SELECT c.id AS "clientId", te.id, te.description, te.notes,
                 te.billing_kind AS "billingKind", te.duration, te.quantity,
-                ${EFFECTIVE_RATE_SQL} AS "rate", te.rate_label AS "rateLabel", te.item_ref AS "itemRef", te.unit,
+                ${EFFECTIVE_RATE_SQL} AS "rate", ${RETAINER_MINUTES_SQL} AS "retainerMinutes", te.rate_label AS "rateLabel", te.item_ref AS "itemRef", te.unit,
                 te.discount_percent AS "discountPercent",
                 p.billing_rounding AS "projectRounding",
                 c.billing_rounding AS "clientRounding"
@@ -163,10 +175,12 @@ export async function GET(_request: NextRequest) {
       retainerHours: client.retainer_hours,
       retainerMonthlyFee: client.retainer_monthly_fee,
       overageRate: client.overage_rate,
+      retainerStartMonth: client.retainer_start_month,
+      paymentTerms: client.payment_terms,
       notes: client.notes,
       isActive: client.is_active,
       createdAt: client.created_at,
-      unbilledTotal: moneyByClient.get(client.id)?.unbilled ?? 0,
+      unbilledTotal: addMoney(moneyByClient.get(client.id)?.unbilled ?? 0, openFees.get(client.id) ?? 0),
       outstandingTotal: moneyByClient.get(client.id)?.outstanding ?? 0,
       paidTotal: moneyByClient.get(client.id)?.paid ?? 0,
       hasOtherCurrency: moneyByClient.get(client.id)?.hasOtherCurrency ?? false,
@@ -233,7 +247,13 @@ export async function POST(request: NextRequest) {
 
     const parsed = await parseBody(request, createClientSchema);
     if (!parsed.ok) return parsed.response;
-    const { name, contactName, email, phone, address, defaultRate, currency, billingRounding, documentLanguage, vatMode, settlementBillingDay, isRetainer, retainerHours, retainerMonthlyFee, overageRate, notes, rates } = parsed.data;
+    const { name, contactName, email, phone, address, defaultRate, currency, billingRounding, documentLanguage, vatMode, settlementBillingDay, isRetainer, retainerHours, retainerMonthlyFee, overageRate, retainerStartMonth, paymentTerms, notes, rates } = parsed.data;
+    if (isRetainer && !((retainerMonthlyFee ?? 0) > 0)) {
+      return NextResponse.json(
+        { success: false, error_code: "RETAINER_FEE_REQUIRED", message: "ללקוח בריטיינר יש להזין סכום חודשי גדול מ-0" },
+        { status: 400 }
+      );
+    }
 
     const { query, withTransaction } = await import("@/lib/db");
 
@@ -284,13 +304,15 @@ export async function POST(request: NextRequest) {
         retainer_hours: number | null;
         retainer_monthly_fee: number | null;
         overage_rate: number | null;
+        retainer_start_month: string | null;
+        payment_terms: string | null;
         notes: string | null;
         is_active: boolean;
         created_at: string;
       }>(
-        `INSERT INTO clients (id, user_id, name, contact_name, email, phone, address, default_rate, currency, billing_rounding, document_language, vat_mode, settlement_billing_day, is_retainer, retainer_hours, retainer_monthly_fee, overage_rate, notes, is_active)
-         VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, TRUE)
-         RETURNING id, name, contact_name, email, phone, address, default_rate, currency, billing_rounding, document_language, vat_mode, settlement_billing_day, is_retainer, retainer_hours, retainer_monthly_fee, overage_rate, notes, is_active, created_at`,
+        `INSERT INTO clients (id, user_id, name, contact_name, email, phone, address, default_rate, currency, billing_rounding, document_language, vat_mode, settlement_billing_day, is_retainer, retainer_hours, retainer_monthly_fee, overage_rate, retainer_start_month, payment_terms, notes, is_active)
+         VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, TRUE)
+         RETURNING id, name, contact_name, email, phone, address, default_rate, currency, billing_rounding, document_language, vat_mode, settlement_billing_day, is_retainer, retainer_hours, retainer_monthly_fee, overage_rate, retainer_start_month, payment_terms, notes, is_active, created_at`,
         [
           user.id,
           name.trim(),
@@ -308,6 +330,8 @@ export async function POST(request: NextRequest) {
           retainerHours || null,
           retainerMonthlyFee || null,
           overageRate || null,
+          isRetainer ? retainerStartMonth ?? appToday().slice(0, 7) : null,
+          paymentTerms ?? null,
           notes?.trim() || null,
         ]
       );
@@ -367,6 +391,8 @@ export async function POST(request: NextRequest) {
         retainerHours: client.retainer_hours,
         retainerMonthlyFee: client.retainer_monthly_fee,
         overageRate: client.overage_rate,
+        retainerStartMonth: client.retainer_start_month,
+        paymentTerms: client.payment_terms,
         notes: client.notes,
         isActive: client.is_active,
         createdAt: client.created_at,

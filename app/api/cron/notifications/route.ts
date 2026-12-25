@@ -7,7 +7,8 @@ import { sendEmail } from "@/lib/email";
 import { settlementReminderEmail } from "@/lib/emails/settlement-reminder";
 import { isSettlementReminderDue } from "@/lib/settlements";
 import { formatCurrency } from "@/lib/currency";
-import { ENTRY_AMOUNT_SQL, UNBILLED_SQL } from "@/lib/entry-pricing";
+import { loadAutomaticReminders, sendDueReminder } from "@/lib/payment-reminders-server";
+import { loadSettlementClients, type SettlementClient } from "@/lib/settlements-server";
 import { dueReminderDate, localNow, reminderMinutes } from "@/lib/push-schedule";
 
 const logger = createLogger("cron:notifications");
@@ -70,18 +71,12 @@ interface LongTimerRow extends Record<string, unknown> {
   locale: string | null;
   elapsed_minutes: number;
 }
-interface SettlementRow extends Record<string, unknown> {
-  client_id: string;
+interface SettlementUserRow extends Record<string, unknown> {
   user_id: string;
-  client_name: string;
-  currency: string;
-  settlement_billing_day: number;
-  unbilled_total: number;
   locale: string | null;
   timezone: string | null;
   daily_reminder_time: string | null;
-  user_email: string | null;
-  reminded_at: string | null;
+  email: string | null;
 }
 
 interface StageResult {
@@ -195,51 +190,44 @@ async function sendLongTimerAlerts(): Promise<StageResult> {
 
 /** Settlement digest: once per cycle, from each client's billing day. */
 async function sendSettlementReminders(now: Date, pushOn: boolean): Promise<StageResult> {
-  // The INNER JOINs guarantee at least one unbilled entry per row (no HAVING).
-  const { rows } = await adminQuery<SettlementRow>(
-    `SELECT c.id AS client_id, c.user_id, c.name AS client_name,
-            COALESCE(c.currency, 'ILS') AS currency, c.settlement_billing_day,
-            COALESCE(SUM(${ENTRY_AMOUNT_SQL}), 0)::float8 AS unbilled_total,
-            up.locale, up.timezone, up.daily_reminder_time, u.email AS user_email,
-            to_char(c.settlement_reminded_at, 'YYYY-MM-DD') AS reminded_at
-       FROM clients c
-       JOIN projects p ON p.client_id = c.id
-       JOIN time_entries te ON te.project_id = p.id
-       JOIN user_profiles up ON up.user_id = c.user_id
-       JOIN "user" u ON u.id = c.user_id
-      WHERE c.settlement_billing_day IS NOT NULL
-        AND c.is_active = true
-        AND ${UNBILLED_SQL}
-      GROUP BY c.id, c.user_id, c.name, c.currency, c.settlement_billing_day,
-               c.settlement_reminded_at, up.locale, up.timezone, up.daily_reminder_time, u.email`
+  const { rows: users } = await adminQuery<SettlementUserRow>(
+    `SELECT up.user_id, up.locale, up.timezone, up.daily_reminder_time, u.email
+       FROM user_profiles up
+       JOIN "user" u ON u.id = up.user_id
+      WHERE EXISTS (SELECT 1 FROM clients c
+                     WHERE c.user_id = up.user_id AND c.is_active = true AND c.settlement_billing_day IS NOT NULL)`
+  );
+  if (users.length === 0) return { sent: 0, failed: 0 };
+  const userById = new Map(users.map((user) => [user.user_id, { ...user, local: localNow(user.timezone, now) }]));
+  const rows = await loadSettlementClients(
+    { query: adminQuery },
+    (userId) => (userById.get(userId)?.local ?? localNow(null, now)).date
   );
 
   // Group strictly by user (tenant isolation): one push + one email per user.
-  const byUser = new Map<string, SettlementRow[]>();
+  const byUser = new Map<string, SettlementClient[]>();
   for (const r of rows) {
-    const local = localNow(r.timezone, now);
+    const user = userById.get(r.userId);
     // Due = billing day reached, not reminded since, and past the morning anchor.
     const due =
-      local.minutes >= reminderMinutes(r.daily_reminder_time) &&
-      isSettlementReminderDue({
-        billingDay: r.settlement_billing_day,
-        remindedAt: r.reminded_at,
-        today: local.date,
-      });
-    if (due) byUser.set(r.user_id, [...(byUser.get(r.user_id) ?? []), r]);
+      user &&
+      user.local.minutes >= reminderMinutes(user.daily_reminder_time) &&
+      isSettlementReminderDue({ billingDay: r.billingDay, remindedAt: r.remindedAt, today: user.local.date });
+    if (due) byUser.set(r.userId, [...(byUser.get(r.userId) ?? []), r]);
   }
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "https://www.clock-bill.com";
   return forEachIsolated("settlement reminder", byUser, async ([userId, clients]) => {
-    const { locale, user_email: to, timezone } = clients[0];
-    const loc = norm(locale);
+    const user = userById.get(userId)!;
+    const to = user.email;
+    const loc = norm(user.locale);
 
     let delivered = false;
     if (to) {
       const { subject, html } = settlementReminderEmail(loc, {
         clients: clients.map((r) => ({
-          name: r.client_name,
-          amountLabel: formatCurrency(r.unbilled_total, r.currency, loc),
+          name: r.clientName,
+          amountLabel: formatCurrency(r.unbilledTotal, r.currency, loc),
         })),
         dashboardUrl: `${appUrl}${loc === "en" ? "/en" : ""}/dashboard`,
       });
@@ -260,10 +248,16 @@ async function sendSettlementReminders(now: Date, pushOn: boolean): Promise<Stag
     await adminQuery(
       `UPDATE clients SET settlement_reminded_at = $3::date, updated_at = NOW()
         WHERE id = ANY($1::text[]) AND user_id = $2`,
-      [clients.map((r) => r.client_id), userId, localNow(timezone, now).date]
+      [clients.map((r) => r.clientId), userId, user.local.date]
     );
     return true;
   });
+}
+
+/** Payment reminders to the clients of businesses that turned them on. */
+async function sendPaymentReminders(now: Date): Promise<StageResult> {
+  const db = { query: adminQuery };
+  return forEachIsolated("payment reminder", await loadAutomaticReminders(db), (doc) => sendDueReminder(db, doc, now));
 }
 
 /** Run a stage; a failure to even load its rows must not stop the other stages. */
@@ -300,10 +294,11 @@ export async function GET(request: NextRequest) {
   const reminders = pushOn ? await runStage("daily reminders", () => sendDailyReminders(now)) : skipped;
   const longTimers = pushOn ? await runStage("long timers", sendLongTimerAlerts) : skipped;
   const settlements = await runStage("settlements", () => sendSettlementReminders(now, pushOn));
+  const payments = await runStage("payment reminders", () => sendPaymentReminders(now));
 
-  const failed = reminders.failed + longTimers.failed + settlements.failed;
+  const failed = reminders.failed + longTimers.failed + settlements.failed + payments.failed;
   return NextResponse.json(
-    { ok: failed === 0, reminders: reminders.sent, longTimers: longTimers.sent, settlements: settlements.sent, failed },
+    { ok: failed === 0, reminders: reminders.sent, longTimers: longTimers.sent, settlements: settlements.sent, payments: payments.sent, failed },
     { status: failed === 0 ? 200 : 500 }
   );
 }

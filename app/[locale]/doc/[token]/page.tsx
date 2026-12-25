@@ -43,7 +43,7 @@ async function loadByToken(token: string): Promise<LoadResult | null> {
   if (!isValidPublicToken(token)) return null;
 
   const docRes = await adminQuery(
-    `SELECT d.id, d.doc_number, d.status, d.currency, d.total, d.notes, d.issued_at,
+    `SELECT d.id, d.doc_number, d.status, d.currency, d.total, d.notes, d.issued_at, d.due_date::text AS due_date,
             d.vat_rate_snapshot, d.summary_mode, d.show_date_range, d.pdf_template, d.document_language,
             d.discount_type, d.discount_value, d.last_sent_at, d.approved_at, d.approved_by,
             c.name AS client_name, c.document_language AS client_doc_language,
@@ -84,6 +84,7 @@ async function loadByToken(token: string): Promise<LoadResult | null> {
     total: (d.total as number) ?? 0,
     notes: (d.notes as string | null) ?? null,
     issued_at: (d.issued_at ? new Date(d.issued_at as string).toISOString() : ""),
+    due_date: (d.due_date as string | null) ?? null,
     client_name: d.client_name as string,
     vat_rate_snapshot: (d.vat_rate_snapshot as number | null) ?? null,
     discount_type: (d.discount_type as "percent" | "amount" | null) ?? null,

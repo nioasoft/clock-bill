@@ -24,7 +24,7 @@ export function SettingToggle({ id, label, hint, checked, onChange }: SettingTog
           onChange={(e) => onChange(e.target.checked)}
           className="peer sr-only"
         />
-        <div className="peer h-6 w-11 rounded-full bg-muted peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/30 peer-checked:bg-primary after:absolute after:top-[12px] after:h-5 after:w-5 after:-translate-y-1/2 after:rounded-full after:border after:border-border after:bg-card after:content-[''] after:transition-transform ltr:after:left-[2px] rtl:after:right-[2px] peer-checked:ltr:after:translate-x-full peer-checked:rtl:after:-translate-x-full peer-checked:after:border-primary-foreground" />
+        <div className="peer relative h-6 w-11 rounded-full bg-muted peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/30 peer-checked:bg-primary after:absolute after:top-1/2 after:h-5 after:w-5 after:-translate-y-1/2 after:rounded-full after:border after:border-border after:bg-card after:content-[''] after:transition-transform ltr:after:left-[2px] rtl:after:right-[2px] peer-checked:ltr:after:translate-x-full peer-checked:rtl:after:-translate-x-full peer-checked:after:border-primary-foreground" />
       </label>
     </div>
   );

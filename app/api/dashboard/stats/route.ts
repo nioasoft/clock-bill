@@ -3,7 +3,7 @@ const logger = createLogger("api:dashboard:stats");
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { getUser } from "@/lib/auth";
-import { calculateFixedMonthlyCharges } from "@/lib/fixed-charges";
+import { loadRecurringFees, recurringCharges } from "@/lib/recurring-fees";
 import { addDays, appDateBoundaries } from "@/lib/dates";
 import { addMoney } from "@/lib/money";
 import { formatCurrency } from "@/lib/currency";
@@ -49,7 +49,7 @@ export async function GET(_request: NextRequest) {
       earningsResult,
       recentEntriesResult,
       upcomingDeadlinesResult,
-      fixedProjectsResult,
+      fees,
       monthlyEarningsResult,
       projectHoursResult,
     ] = await Promise.all([
@@ -128,36 +128,7 @@ export async function GET(_request: NextRequest) {
          LIMIT 10`,
         [userId, today, thirtyDaysStr]
       ),
-      query<{
-        project_id: string;
-        project_name: string;
-        client_id: string;
-        client_name: string;
-        currency: string;
-        fixed_monthly_fee: number;
-        fixed_monthly_start_date: string | null;
-        fixed_monthly_end_date: string | null;
-        client_active: boolean;
-      }>(
-        `SELECT
-          p.id as project_id,
-          p.name as project_name,
-          c.id as client_id,
-          c.name as client_name,
-          c.currency,
-          p.fixed_monthly_fee,
-          -- No start date = since the project was created; the chart must not
-          -- invent a year of income for a project opened this month.
-          COALESCE(p.fixed_monthly_start_date, p.created_at::date) AS fixed_monthly_start_date,
-          p.fixed_monthly_end_date,
-          c.is_active AS client_active
-         FROM projects p
-         JOIN clients c ON p.client_id = c.id
-         WHERE p.user_id = $1
-           AND p.fixed_monthly_enabled = TRUE
-           AND COALESCE(p.fixed_monthly_fee, 0) > 0`,
-        [userId]
-      ),
+      loadRecurringFees({ query }, { userId }),
       // Monthly earnings for the chart (last 12 months) — folded in from the old
       // /api/dashboard/earnings-chart endpoint so the dashboard loads in one call.
       query<{ month: string; total: number }>(
@@ -200,17 +171,10 @@ export async function GET(_request: NextRequest) {
     // The whole 12-month chart window; the last month also feeds the cards.
     const [year, month] = startOfMonthStr.split("-").map(Number);
     const chartStart = new Date(Date.UTC(year, month - 12, 1)).toISOString().slice(0, 10);
-    const fixedCharges = calculateFixedMonthlyCharges(
-      fixedProjectsResult.rows.map((p) => ({
-        projectId: p.project_id,
-        projectName: p.project_name,
-        clientId: p.client_id,
-        clientName: p.client_name,
-        currency: p.currency || "ILS",
-        fixedMonthlyFee: p.fixed_monthly_fee,
-        fixedMonthlyStartDate: p.fixed_monthly_start_date,
-        fixedMonthlyEndDate: p.fixed_monthly_end_date,
-      })),
+    const fixedCharges = recurringCharges(
+      // No start date = since it was created; the chart must not invent a year
+      // of income for a project opened this month.
+      fees.map((fee) => ({ ...fee, fixedMonthlyStartDate: fee.fixedMonthlyStartDate ?? fee.createdAt })),
       chartStart,
       endOfMonthStr
     );
@@ -237,13 +201,8 @@ export async function GET(_request: NextRequest) {
 
     const fixedThisMonth: Record<string, number> = {};
     const earningsByMonth = new Map(monthlyEarningsResult.rows.map((r) => [r.month, r.total]));
-    // "Deleting" a client only deactivates it, so its fees must stop accruing here.
-    const inactiveProjects = new Set(
-      fixedProjectsResult.rows.filter((p) => p.client_active === false).map((p) => p.project_id)
-    );
     const thisMonth = startOfMonthStr.slice(0, 7);
     for (const line of fixedCharges) {
-      if (line.month === thisMonth && inactiveProjects.has(line.projectId)) continue;
       if (line.month === thisMonth) {
         fixedThisMonth[line.currency] = addMoney(fixedThisMonth[line.currency] ?? 0, line.amount);
       }

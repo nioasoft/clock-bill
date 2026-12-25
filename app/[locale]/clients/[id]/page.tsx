@@ -6,8 +6,10 @@ import { useRouter } from "@/src/i18n/navigation";
 import { AppLayout } from "@/components/app-layout";
 import { PageContainer } from "@/components/page-container";
 import { Breadcrumb } from "@/components/breadcrumb";
+import { EMPTY_RETAINER, RetainerFields, retainerPayload, retainerToForm } from "@/components/clients/retainer-fields";
+import { PaymentTermsSelect } from "@/components/payment-terms-select";
+import { isPaymentTerms, type PaymentTerms } from "@/lib/payment-terms";
 import { fieldClass } from "@/lib/form-styles";
-import { CURRENCY_SYMBOLS } from "@/lib/currency";
 import { ClientRatesEditor } from "@/components/client-rates-editor";
 import { cleanClientRates } from "@/lib/schemas/rates";
 import type { ClientRate, ClientRateInput } from "@/lib/schemas/rates";
@@ -48,6 +50,8 @@ interface Client {
   documentLanguage: string | null;
   vatMode: string | null;
   settlementBillingDay: number | null;
+  retainerStartMonth: string | null;
+  paymentTerms: string | null;
 }
 
 /** Map a loaded client into the edit form's controlled state. */
@@ -60,11 +64,7 @@ function clientToFormData(client: Client) {
     address: client.address || "",
     currency: client.currency || "ILS",
     billingRounding: (client.billingRounding ?? "") as "" | RoundingMode,
-    isRetainer: !!client.isRetainer,
-    retainerHours: client.retainerHours?.toString() || "",
-    retainerMonthlyFee: client.retainerMonthlyFee?.toString() || "",
-    hasOverageRate: client.overageRate != null,
-    overageRate: client.overageRate?.toString() || "",
+    ...retainerToForm(client),
     notes: client.notes || "",
     rates: (client.rates ?? []).map((r) => ({
       id: r.id,
@@ -78,6 +78,7 @@ function clientToFormData(client: Client) {
     documentLanguage: (client.documentLanguage ?? "") as "" | "he" | "en",
     vatMode: (client.vatMode ?? "") as "" | "add" | "exempt",
     settlementBillingDay: client.settlementBillingDay ?? null,
+      paymentTerms: isPaymentTerms(client.paymentTerms) ? client.paymentTerms : ("" as const),
   };
 }
 
@@ -109,16 +110,13 @@ export default function ClientDetailsPage() {
     address: "",
     currency: "ILS",
     billingRounding: "" as "" | RoundingMode,
-    isRetainer: false,
-    retainerHours: "",
-    retainerMonthlyFee: "",
-    hasOverageRate: false,
-    overageRate: "",
+    ...EMPTY_RETAINER,
     notes: "",
     rates: [] as ClientRateInput[],
     documentLanguage: "" as "" | "he" | "en",
     vatMode: "" as "" | "add" | "exempt",
     settlementBillingDay: null as number | null,
+    paymentTerms: "" as PaymentTerms | "",
   });
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -247,15 +245,13 @@ export default function ClientDetailsPage() {
           address: formData.address || undefined,
           currency: formData.currency,
           billingRounding: formData.billingRounding === "" ? null : formData.billingRounding,
-          isRetainer: formData.isRetainer,
-          retainerHours: formData.isRetainer && formData.retainerHours ? parseFloat(formData.retainerHours) : undefined,
-          retainerMonthlyFee: formData.isRetainer && formData.retainerMonthlyFee ? parseFloat(formData.retainerMonthlyFee) : undefined,
-          overageRate: formData.isRetainer && formData.hasOverageRate && formData.overageRate ? parseFloat(formData.overageRate) : undefined,
+          ...retainerPayload(formData),
           notes: formData.notes || undefined,
           rates: cleanedRates,
           documentLanguage: formData.documentLanguage === "" ? null : formData.documentLanguage,
           vatMode: formData.vatMode === "" ? null : formData.vatMode,
           settlementBillingDay: formData.settlementBillingDay,
+          paymentTerms: formData.paymentTerms || null,
         }),
       });
 
@@ -566,6 +562,20 @@ export default function ClientDetailsPage() {
                     />
                     <p className="mt-1 text-xs text-muted-foreground">{t("settlementDayHint")}</p>
                   </div>
+
+                  <div>
+                    <label htmlFor="clientPaymentTerms" className="mb-1.5 block text-sm font-medium text-foreground">
+                      {t("paymentTermsLabel")}
+                    </label>
+                    <PaymentTermsSelect
+                      id="clientPaymentTerms"
+                      value={formData.paymentTerms}
+                      emptyLabel={t("paymentTermsInherit")}
+                      disabled={submitting}
+                      onChange={(paymentTerms) => setFormData({ ...formData, paymentTerms })}
+                    />
+                    <p className="mt-1 text-xs text-muted-foreground">{t("paymentTermsHint")}</p>
+                  </div>
                 </div>
 
                 <div ref={ratesEditorRef} className="space-y-1.5 scroll-mt-20">
@@ -579,90 +589,13 @@ export default function ClientDetailsPage() {
                   />
                 </div>
 
-                {/* Retainer toggle */}
-                <label className="flex cursor-pointer items-center justify-between rounded-[var(--radius)] border border-border bg-background px-4 py-2.5">
-                  <span className="text-sm font-medium text-foreground">{t("retainerClient")}</span>
-                  <input
-                    type="checkbox"
-                    checked={formData.isRetainer}
-                    onChange={(e) => setFormData({ ...formData, isRetainer: e.target.checked })}
-                    className="h-4 w-4 rounded border-border accent-primary"
-                    disabled={submitting}
-                  />
-                </label>
-
-                {/* Retainer fields */}
-                {formData.isRetainer && (
-                  <div className="space-y-3 rounded-[var(--radius)] border border-border bg-background/50 p-4">
-                    <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
-                      <div>
-                        <label htmlFor="retainerHours" className="mb-1.5 block text-sm font-medium text-foreground">
-                          {t("retainerHoursLabel")}
-                        </label>
-                        <input
-                            type="number"
-                            id="retainerHours"
-                            name="retainerHours"
-                          min="0"
-                          step="0.5"
-                          value={formData.retainerHours}
-                          onChange={(e) => setFormData({ ...formData, retainerHours: e.target.value })}
-                          className={`${fieldClass(false)} font-mono`}
-                          disabled={submitting}
-                          placeholder="40"
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="retainerMonthlyFee" className="mb-1.5 block text-sm font-medium text-foreground">
-                          {t("monthlyAmountLabel", { symbol: CURRENCY_SYMBOLS[formData.currency] || "₪" })}
-                        </label>
-                        <input
-                            type="number"
-                            id="retainerMonthlyFee"
-                            name="retainerMonthlyFee"
-                          min="0"
-                          step="0.01"
-                          value={formData.retainerMonthlyFee}
-                          onChange={(e) => setFormData({ ...formData, retainerMonthlyFee: e.target.value })}
-                          className={`${fieldClass(false)} font-mono`}
-                          disabled={submitting}
-                          placeholder="10000"
-                        />
-                      </div>
-                    </div>
-
-                    <label className="flex cursor-pointer items-center justify-between rounded-[var(--radius)] border border-border bg-background px-4 py-3">
-                      <span className="text-sm font-medium text-foreground">{t("separateOverageRate")}</span>
-                      <input
-                        type="checkbox"
-                        checked={formData.hasOverageRate}
-                        onChange={(e) => setFormData({ ...formData, hasOverageRate: e.target.checked })}
-                        className="h-4 w-4 rounded border-border accent-primary"
-                        disabled={submitting}
-                      />
-                    </label>
-
-                    {formData.hasOverageRate && (
-                      <div className="sm:max-w-[calc(50%-0.5rem)]">
-                        <label htmlFor="overageRate" className="mb-1.5 block text-sm font-medium text-foreground">
-                          {t("overageHourlyRateLabel", { symbol: CURRENCY_SYMBOLS[formData.currency] || "₪" })}
-                        </label>
-                        <input
-                          type="number"
-                          id="overageRate"
-                          name="overageRate"
-                          min="0"
-                          step="0.01"
-                          value={formData.overageRate}
-                          onChange={(e) => setFormData({ ...formData, overageRate: e.target.value })}
-                          className={`${fieldClass(false)} font-mono`}
-                          disabled={submitting}
-                          placeholder="0.00"
-                        />
-                      </div>
-                    )}
-                  </div>
-                )}
+                <RetainerFields
+                  value={formData}
+                  currency={formData.currency}
+                  wasRetainer={client?.isRetainer ?? false}
+                  disabled={submitting}
+                  onChange={(patch) => setFormData((prev) => ({ ...prev, ...patch }))}
+                />
               </div>
               )}
 

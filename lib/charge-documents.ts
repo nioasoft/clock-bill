@@ -39,6 +39,10 @@ export interface BillableEntry {
   projectName?: string | null;
   /** Per-entry discount (%), netted into the line amount. Optional for tests. */
   discountPercent?: number | null;
+  /** Minutes charged beyond the client's retainer; null = not on one. */
+  retainerMinutes?: number | null;
+  /** Billing duration; what the retainer used is this minus retainerMinutes. */
+  roundedMinutes?: number | null;
 }
 
 /** A snapshot line ready to INSERT into charge_document_lines (sans id/document_id). */
@@ -195,14 +199,31 @@ export function summarizeLines(lines: SummaryLine[], mode: SummaryMode): Summary
   return [...groups.values()];
 }
 
+const hoursLabel = (minutes: number): string =>
+  `${Math.floor(minutes / 60)}:${String(Math.round(minutes % 60)).padStart(2, "0")}`;
+
+/** Tells the client which of a line's hours the retainer covers. */
+function retainerNote(billedMinutes: number, chargedMinutes: number, locale: "he" | "en"): string {
+  const covered = hoursLabel(billedMinutes - chargedMinutes);
+  const total = hoursLabel(billedMinutes);
+  if (chargedMinutes === 0) {
+    return locale === "en" ? `${total} hours, included in the retainer` : `${total} שעות, כלולות בריטיינר`;
+  }
+  return locale === "en"
+    ? `${covered} of ${total} hours included in the retainer`
+    : `${covered} מתוך ${total} שעות כלולות בריטיינר`;
+}
+
 /** Build a snapshot line from an unbilled time entry. */
-export function buildLineFromEntry(entry: BillableEntry): ChargeLineDraft {
+export function buildLineFromEntry(entry: BillableEntry, locale: "he" | "en" = "he"): ChargeLineDraft {
   const isItem = entry.billingKind === "item";
   // Hourly lines bill on rounded minutes; items bill by quantity (never rounded).
   // The line's amount is NET of the per-entry discount; downstream totals/VAT
   // key off `amount`, so the discount % is snapshotted for display only.
   const discountPercent = entry.discountPercent || null;
-  const { billedMinutes, amount } = priceEntry(entry);
+  const { billedMinutes, chargedMinutes, amount } = priceEntry(entry);
+  const covered = !isItem && chargedMinutes < billedMinutes;
+  const fullyCovered = covered && chargedMinutes === 0;
   return {
     sourceType: "time_entry",
     timeEntryId: entry.id,
@@ -210,14 +231,16 @@ export function buildLineFromEntry(entry: BillableEntry): ChargeLineDraft {
     date: entry.date ?? null,
     label: entry.rateLabel ?? entry.description,
     description: entry.description,
-    notes: entry.notes,
+    notes: covered
+      ? [entry.notes, retainerNote(billedMinutes, chargedMinutes, locale)].filter(Boolean).join(" · ")
+      : entry.notes,
     itemRef: isItem ? entry.itemRef : null,
     billingKind: isItem ? "item" : "hourly",
     // Hourly lines store the BILLED hours (rounded minutes ÷ 60) so the document
     // can show "X hours × rate"; item lines store their unit quantity.
-    quantity: isItem ? entry.quantity : billedMinutes / 60,
+    quantity: isItem ? entry.quantity : (fullyCovered ? billedMinutes : chargedMinutes) / 60,
     unit: isItem ? entry.unit ?? null : null,
-    rate: entry.rate,
+    rate: fullyCovered ? 0 : entry.rate,
     amount,
     discountPercent,
     projectName: entry.projectName ?? null,

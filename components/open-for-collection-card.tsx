@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/src/i18n/navigation";
 
-interface CurrencyTotal { currency: string; outstanding: number; amountLabel: string; }
+interface CurrencyTotal { currency: string; outstanding: number; amountLabel: string; overdueLabel: string | null; }
 type State = "loading" | "ready" | "error";
 
 /** Dashboard section: per-currency total still open for collection. Renders
@@ -61,7 +61,12 @@ export function OpenForCollectionCard() {
         {totals.map((c) => (
           <li key={c.currency} className="flex items-center justify-between">
             <span className="text-sm text-muted-foreground">{c.currency}</span>
-            <span className="font-mono text-lg font-bold tabular-nums text-foreground">{c.amountLabel}</span>
+            <span className="text-end">
+              <bdi className="block font-mono text-lg font-bold tabular-nums text-foreground">{c.amountLabel}</bdi>
+              {c.overdueLabel && (
+                <span className="text-xs font-medium text-destructive">{t("openForCollection.overdue", { amount: c.overdueLabel })}</span>
+              )}
+            </span>
           </li>
         ))}
       </ul>

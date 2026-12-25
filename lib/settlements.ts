@@ -43,3 +43,13 @@ export function isSettlementReminderDue(i: {
   const cycleStart = `${i.today.slice(0, 8)}${String(eff).padStart(2, "0")}`;
   return i.remindedAt === null || i.remindedAt < cycleStart;
 }
+
+/**
+ * The month (YYYY-MM) a settlement day closes. Billing on the 15th or later
+ * covers the current month; an earlier day ("on the 1st") covers the last one.
+ */
+export function settledMonth(billingDay: number, today: string): string {
+  const [year, month] = today.split("-").map(Number);
+  const offset = billingDay >= 15 ? 1 : 2;
+  return new Date(Date.UTC(year, month - offset, 1)).toISOString().slice(0, 7);
+}

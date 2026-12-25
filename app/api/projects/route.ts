@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { appToday } from "@/lib/dates";
 import { getUser } from "@/lib/auth";
 import { parseBody } from "@/lib/api-validation";
 import { createLogger } from "@/lib/logger";
@@ -211,9 +212,10 @@ export async function POST(request: NextRequest) {
            INSERT INTO projects (
              id, user_id, client_id, name, status, start_date, end_date,
              fixed_monthly_enabled, fixed_monthly_fee, fixed_monthly_start_date, fixed_monthly_end_date,
-             billing_rounding, notes
+             billing_rounding, notes, closed_at
            )
-           VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+           VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+                   CASE WHEN $4 IN ('completed', 'archived') THEN $13::date END)
            RETURNING id, name, client_id, status, start_date, end_date,
                      fixed_monthly_enabled, fixed_monthly_fee, fixed_monthly_start_date,
                      fixed_monthly_end_date, billing_rounding, notes, created_at
@@ -233,6 +235,7 @@ export async function POST(request: NextRequest) {
           fixedMonthlyEnabled ? (fixedMonthlyEndDate || null) : null,
           billingRounding ?? null,
           notes?.trim() || null,
+          appToday(),
         ]
       );
       return inserted.rows[0];

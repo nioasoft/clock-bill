@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { printPdfContent, type PdfTemplate, type OnColorText } from "./printStyles";
 import { PdfChargeDocument } from "./PdfChargeDocument";
+import { DocumentCollection, type CollectionDocument } from "./DocumentCollection";
 import { DiscountEditor } from "./DiscountEditor";
 import { DocumentShareActions } from "./DocumentShareActions";
 import { mergeDraft } from "./numberInput";
@@ -49,7 +50,7 @@ interface DocumentLine {
   project_name: string | null;
 }
 
-interface ChargeDocument {
+interface ChargeDocument extends CollectionDocument {
   id: string;
   doc_number: number;
   status: string;
@@ -593,6 +594,7 @@ export default function ChargeDocumentView({
           <p className="text-muted-foreground"><bdi>{doc.client_name}</bdi></p>
           <p className="text-sm text-muted-foreground">
             {t("doc.issuedOn", { date: formatDate(doc.issued_at, undefined, locale) })}
+            {doc.due_date ? ` · ${t("documents.dueOn", { date: formatDate(doc.due_date, undefined, locale) })}` : ""}
             {doc.approved_at
               ? ` · ${t(doc.approved_by === "client" ? "doc.approvedByClientOn" : "doc.approvedByOwnerOn", { date: formatDate(doc.approved_at, undefined, locale) })}`
               : ""}
@@ -690,8 +692,8 @@ export default function ChargeDocumentView({
         </div>
       )}
 
-      {/* ── Lines ── */}
-      <div className="overflow-hidden rounded-[var(--radius-card)] border border-border">
+      {/* ── Lines ── (scrolls sideways on phones, so the amounts stay reachable) */}
+      <div className="relative overflow-x-auto rounded-[var(--radius-card)] border border-border">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border bg-card-elevated text-muted-foreground">
@@ -874,6 +876,10 @@ export default function ChargeDocumentView({
             </tbody>
           </table>
         </div>
+      )}
+
+      {(isPending || isPartial) && (
+        <DocumentCollection documentId={documentId} doc={doc} onPatch={patchDocument} onReminded={refetch} />
       )}
 
       {/* ── Payments panel (all non-canceled documents) ── */}

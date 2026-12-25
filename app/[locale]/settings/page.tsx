@@ -30,6 +30,7 @@ import { useUserFormats } from "@/hooks/use-user-formats";
 import { CURRENCY_CODES } from "@/lib/currencies-list";
 import { LoadError } from "@/components/load-error";
 import { LogoutAllDialog } from "@/components/settings/logout-all-dialog";
+import { PaymentsCard } from "@/components/settings/payments-card";
 import { SettingToggle } from "@/components/settings/setting-toggle";
 import { notificationPayload } from "@/components/settings/notification-payload";
 
@@ -656,6 +657,7 @@ export default function SettingsPage() {
   const sectionNavItems: Record<SettingsTab, SettingsSectionNavItem[]> = {
     profile: [
       { id: "settings-business", label: t("business.title") },
+      { id: "settings-payments", label: t("payments.title") },
       { id: "settings-pdf", label: t("pdf.sectionTitle") },
       { id: "settings-logo", label: t("profile.logoTitle") },
       { id: "settings-signature", label: t("profile.signatureTitle") },
@@ -1560,6 +1562,19 @@ export default function SettingsPage() {
                   </div>
                   {sectionSaveRow("business")}
                 </form>
+            </div>
+
+            {/* Payment terms + client reminders — saves independently */}
+            <div id="settings-payments" className="order-1 scroll-mt-36 rounded-[var(--radius-card)] border border-border bg-card p-5 target:ring-2 target:ring-ring sm:p-6 lg:scroll-mt-6">
+              <h2 className="font-display text-lg font-bold text-foreground mb-1">{t("payments.title")}</h2>
+              <p className="text-sm text-muted-foreground mb-5">{t("payments.description")}</p>
+              <PaymentsCard
+                key={String(profileReady)}
+                initialTerms={profile?.paymentTerms ?? null}
+                initialReminders={profile?.paymentRemindersEnabled ?? false}
+                onSave={(fields) => void saveSection("payments", fields)}
+                saveRow={sectionSaveRow("payments")}
+              />
             </div>
 
             {/* PDF appearance card — saves independently, with a live preview */}

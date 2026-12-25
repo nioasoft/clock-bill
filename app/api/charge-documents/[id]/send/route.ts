@@ -5,6 +5,7 @@ import { logAuditEvent } from "@/lib/audit";
 import { getUser } from "@/lib/auth";
 import { sendEmail } from "@/lib/email";
 import { chargeDocumentEmail, resolveReplyTo } from "@/lib/emails/charge-document";
+import { formatEmailDate } from "@/lib/emails/payment-reminder";
 import { generatePublicToken, publicLinkExpiry } from "@/lib/public-token";
 import { formatCurrency } from "@/lib/currency";
 import { documentMoney, type DiscountType } from "@/lib/charge-documents";
@@ -34,7 +35,7 @@ export async function POST(_request: NextRequest, ctx: Ctx) {
     // Load the document + client email + the document/client language settings.
     const docRes = await query(
       `SELECT d.id, d.doc_number, d.status, d.currency, d.total, d.vat_rate_snapshot,
-              d.discount_type, d.discount_value,
+              d.discount_type, d.discount_value, d.due_date::text AS due_date,
               d.document_language,
               c.name AS client_name, c.email AS client_email, c.document_language AS client_doc_language
          FROM charge_documents d
@@ -49,6 +50,7 @@ export async function POST(_request: NextRequest, ctx: Ctx) {
       id: string; doc_number: number; status: string; currency: string; total: number | null;
       vat_rate_snapshot: number | null; document_language: string | null;
       discount_type: DiscountType | null; discount_value: number | null;
+      due_date: string | null;
       client_name: string; client_email: string | null; client_doc_language: string | null;
     };
 
@@ -108,6 +110,7 @@ export async function POST(_request: NextRequest, ctx: Ctx) {
       clientName: doc.client_name,
       docNumber: doc.doc_number,
       amountLabel,
+      dueLabel: doc.due_date ? formatEmailDate(doc.due_date, docLocale) : null,
       url,
     });
 

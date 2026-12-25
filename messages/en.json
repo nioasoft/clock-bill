@@ -298,7 +298,8 @@
     "openForCollection": {
       "title": "Open for collection",
       "viewAll": "View all",
-      "error": "Failed to load open balances"
+      "error": "Failed to load open balances",
+      "overdue": "Overdue: {amount}"
     },
     "earningsChart": {
       "title": "Monthly earnings",
@@ -732,6 +733,11 @@
         "noNotes": "No notes have been added.",
         "archiveTitle": "Archive client",
         "archiveDescription": "Archive hides this client from active work without deleting history."
+      },
+      "retainerUsage": {
+        "title": "Retainer hours this month",
+        "used": "{used} of {included} hours",
+        "extra": "{hours} hours beyond the retainer, charged separately"
       }
     },
     "workspaceListTitle": "Client workspace",
@@ -908,7 +914,17 @@
     "settlementDay": "Settlement day",
     "settlementDayNone": "No reminder",
     "settlementDayEndOfMonth": "End of month",
-    "settlementDayHint": "Monthly reminder to settle with this client"
+    "settlementDayHint": "Monthly reminder to settle with this client",
+    "paymentTermsLabel": "Payment terms",
+    "paymentTermsInherit": "Default (business setting)",
+    "paymentTermsHint": "Sets the payment due date on every new document.",
+    "retainerHint": "The monthly amount is billed once a month. It covers the hours up to the limit; only the hours beyond it are charged separately.",
+    "retainerHoursHint": "Empty = all hours are included",
+    "retainerStartLabel": "Starting month",
+    "retainerStartHint": "Work from earlier months stays hourly.",
+    "retainerOffHint": "Turning the retainer off stops the monthly charge, and hours not billed yet go back to the hourly rate. Bill the open months first.",
+    "retainerChangeHint": "Changes also apply to months not billed yet.",
+    "retainerSummaryUnlimited": "{symbol}{fee}/month, all hours included"
   },
   "Projects": {
     "pageTitle": "Projects",
@@ -956,7 +972,7 @@
       "endDateLabel": "End date",
       "fixedBillingLegend": "Fixed billing",
       "fixedMonthlyLabel": "Fixed monthly charge",
-      "fixedMonthlyHint": "Added to the hourly billing in reports",
+      "fixedMonthlyHint": "Added to the hourly billing in reports. It stops when the project is completed or archived; the month it closes in is still charged.",
       "monthlyFeeLabel": "Monthly amount",
       "validFromLabel": "Valid from",
       "validToLabel": "Valid until",
@@ -979,7 +995,7 @@
       "roundingInherit": "Inherit from client ({value})",
       "roundingHint": "Overrides the client setting for this project. Applies to hourly rates only.",
       "fixedMonthlyLabel": "Fixed monthly charge",
-      "fixedMonthlyHint": "The fixed charge is added to the hourly billing in reports.",
+      "fixedMonthlyHint": "The fixed charge is added to the hourly billing in reports. It stops when the project is completed or archived; the month it closes in is still charged. A reopened project is charged from the month it reopens.",
       "monthlyFeeLabel": "Monthly amount *",
       "validFromLabel": "Valid from",
       "validToLabel": "Valid until",
@@ -1333,7 +1349,16 @@
       "exporting": "Exporting...",
       "exportError": "Data export failed. Please try again."
     },
-    "loadError": "Your settings could not be loaded. Saving is disabled until they are."
+    "loadError": "Your settings could not be loaded. Saving is disabled until they are.",
+    "payments": {
+      "title": "Payment terms and reminders",
+      "description": "When clients should pay, and whether to remind them.",
+      "termsLabel": "Default payment terms",
+      "termsNone": "No due date",
+      "termsHint": "Sets the due date on every new document. You can change it per client and per document.",
+      "remindersLabel": "Automatic payment reminders to clients",
+      "remindersHint": "Emails the client 3 days before the due date, then 1, 7 and 14 days after it, while money is still owed. Only for documents already emailed to them."
+    }
   },
   "Auth": {
     "serverErrors": {
@@ -2352,7 +2377,9 @@
     "PAYMENT_NOT_FOUND": "Payment not found",
     "RATE_LIMITED": "Too many requests. Try again in a moment.",
     "SEND_REQUIRES_ACTIVE": "A canceled document cannot be shared or sent",
-    "PROJECT_HAS_BILLED_ENTRIES": "This project can't be deleted because some of its entries were already billed. You can archive it instead."
+    "PROJECT_HAS_BILLED_ENTRIES": "This project can't be deleted because some of its entries were already billed. You can archive it instead.",
+    "REMINDER_NOTHING_OWED": "Nothing is left to pay on this document.",
+    "RETAINER_FEE_REQUIRED": "A retainer client needs a monthly amount greater than 0."
   },
   "Pwa": {
     "dialogLabel": "Install the app",
@@ -2479,7 +2506,8 @@
       "logTimeNow": "Log time now",
       "noReportYet": "Select filters and click \"Generate report\" to view the report",
       "staleNotice": "You changed the filters. The report shown, and its exports, still use the previous ones.",
-      "regenerate": "Update the report"
+      "regenerate": "Update the report",
+      "retainer": "Monthly retainer"
     },
     "pdf": {
       "button": "Export to PDF",
@@ -2541,7 +2569,7 @@
       "emptyTitle": "No billable items for this client 🎉",
       "emptyBody": "All entries and fixed charges have already been handled, or there are none for the selected month.",
       "entriesHeading": "Billable entries",
-      "fixedHeading": "Fixed charges",
+      "fixedHeading": "Monthly charges",
       "actualDuration": "(actual {duration})",
       "discountBadge": "-{percent}%",
       "alreadyBilled": "Already billed",
@@ -2551,13 +2579,18 @@
       "issuedToast": "Document #{number} created",
       "issueError": "Error creating the document",
       "filterModeAll": "All unbilled",
-      "allNote": "Showing all unbilled work from every period. Fixed monthly charges are available when you choose a month or a range.",
+      "allNote": "Showing everything not billed yet: work from every period, and monthly charges from the last 12 months.",
       "clientsError": "Clients could not be loaded",
       "emptyPeriodTitle": "Nothing to bill in the selected period",
       "outsideTitle": "{count, plural, one {1 more unbilled entry} other {# more unbilled entries}} outside this period, worth <b>{amount}</b>",
       "outsideBody": "The oldest is from {date}.",
       "outsideAction": "Show all unbilled work",
-      "possiblyBilled": "May already be billed, please check"
+      "possiblyBilled": "May already be billed, please check",
+      "inRetainer": "In the retainer",
+      "partlyInRetainer": "{duration} in the retainer",
+      "dueDateLabel": "Payment due date",
+      "dueDateFromTerms": "From the payment terms. You can change it for this document.",
+      "dueDateOptional": "Optional. You can set standard payment terms in the settings or on the client."
     },
     "documents": {
       "loadErrorTitle": "We couldn't load the documents",
@@ -2584,8 +2617,11 @@
         "net": "Before VAT",
         "vat": "VAT",
         "gross": "Total",
-        "outstanding": "Outstanding"
-      }
+        "outstanding": "Outstanding",
+        "dueDate": "Due date"
+      },
+      "filterOverdue": "Overdue",
+      "dueOn": "Due {date}"
     },
     "doc": {
       "outstandingShort": "{amount} left",
@@ -2704,7 +2740,8 @@
       "linkCopied": "Link copied",
       "linkError": "The link could not be created. Please try again.",
       "linkManualCopy": "Your browser blocked copying. Copy it from here:",
-      "whatsAppMessage": "Hi, here is the statement (document {number}):\n{url}"
+      "whatsAppMessage": "Hi, here is the statement (document {number}):\n{url}",
+      "pdfDueDate": "Payment due: {date}"
     },
     "payments": {
       "title": "Payments",
@@ -2736,6 +2773,24 @@
       "deleteTitle": "Delete payment",
       "deleteBody": "Delete the payment of {amount} from {date}? This cannot be undone.",
       "deleteAction": "Delete payment"
+    },
+    "collection": {
+      "title": "Collection",
+      "overdueDays": "{count, plural, one {1 day overdue} other {# days overdue}}",
+      "dueDate": "Payment due date",
+      "saveDueDate": "Save date",
+      "dueDateSaved": "Due date saved",
+      "remindNow": "Send a reminder now",
+      "reminderSent": "Reminder sent to {email}",
+      "reminderError": "The reminder could not be sent. Try again.",
+      "noEmail": "This client has no email address, so a reminder can't be sent.",
+      "autoReminders": "Automatic reminders for this document",
+      "autoHint": "3 days before the due date, then 1, 7 and 14 days after it, while money is still owed.",
+      "autoNeedsDueDate": "Sent only once a due date is set.",
+      "autoNeedsSend": "Sent only once the document was emailed to the client.",
+      "autoOff": "Automatic client reminders are off. <link>Turn them on in settings</link>",
+      "remindersSaved": "Reminder setting saved",
+      "lastReminder": "Last reminder: {date} · {count} sent"
     }
   },
   "Portal": {
@@ -2786,7 +2841,8 @@
     "approveConfirmNote": "After approving, the document cannot be edited until it is paid.",
     "approveSuccess": "Approval sent — thank you!",
     "approvedOn": "Approved on {date}",
-    "approveError": "Approval failed — please try again"
+    "approveError": "Approval failed — please try again",
+    "dueDate": "Payment due {date}"
   },
   "Trial": {
     "pillActive": "Unlimited trial · {days} days left",
@@ -2801,5 +2857,17 @@
     "upgradeBody": "Your Free plan supports {limit} active client. You have {count}. Upgrade to unlock them all.",
     "upgradeCta": "See plans",
     "maybeLater": "Maybe later"
+  },
+  "PaymentTerms": {
+    "immediate": "On receipt",
+    "net_7": "Net 7 days",
+    "net_14": "Net 14 days",
+    "net_30": "Net 30 days",
+    "eom": "End of month",
+    "eom_15": "End of month + 15 days",
+    "eom_30": "End of month + 30 days",
+    "eom_45": "End of month + 45 days",
+    "eom_60": "End of month + 60 days",
+    "eom_90": "End of month + 90 days"
   }
 }

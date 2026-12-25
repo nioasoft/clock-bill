@@ -31,7 +31,7 @@ export async function POST(_request: NextRequest, ctx: Ctx) {
       }
 
       await client.query(
-        `UPDATE time_entries SET charge_document_id = NULL WHERE charge_document_id = $1 AND user_id = $2`,
+        `UPDATE time_entries SET charge_document_id = NULL, retainer_overage_minutes = NULL, retainer_overage_rate = NULL, retainer_covered_minutes = NULL WHERE charge_document_id = $1 AND user_id = $2`,
         [id, user.id]
       );
       // Release the entry link on this doc's lines so the freed entries can be

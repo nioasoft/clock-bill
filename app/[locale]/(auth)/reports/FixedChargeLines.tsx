@@ -4,14 +4,17 @@ import { useLocale, useTranslations } from "next-intl";
 import { formatCurrency } from "@/lib/currency";
 
 export interface ComputedRow {
-  sourceType: "fixed_monthly";
-  projectId: string;
+  sourceType: "fixed_monthly" | "retainer";
+  /** Missing on a retainer: it belongs to the client. */
+  projectId?: string;
   periodMonth: string;
   label: string;
   amount: number;
   currency: string;
   /** This exact project + month is already on a document: cannot be billed again. */
   alreadyBilled: boolean;
+  /** Due by now: ticked when billing everything unbilled. */
+  suggested: boolean;
   /** A legacy line exists for the month but its project is unknown: warn only. */
   possiblyBilled: boolean;
 }

@@ -39,6 +39,7 @@ export interface Profile {
   invoicePrefix: string | null;
   nextInvoiceNumber: number | null;
   paymentTerms: string | null;
+  paymentRemindersEnabled: boolean;
   bankName: string | null;
   bankAccountNumber: string | null;
   bankBranch: string | null;

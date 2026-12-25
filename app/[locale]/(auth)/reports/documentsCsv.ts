@@ -4,6 +4,7 @@ import { toDateOnly } from "./reportsUrl";
 export interface CsvDocument {
   doc_number: number;
   issued_at: string;
+  due_date: string | null;
   client_name: string;
   currency: string;
   total: number;
@@ -21,7 +22,7 @@ function textCell(value: string): string {
 
 /**
  * CSV of the listed documents for the accountant. Columns match `headers`:
- * number, issue date, client, status, currency, net, VAT, gross, outstanding.
+ * number, issue date, due date, client, status, currency, net, VAT, gross, outstanding.
  * Starts with a BOM so Excel reads the Hebrew correctly.
  */
 export function buildDocumentsCsv(
@@ -38,6 +39,7 @@ export function buildDocumentsCsv(
     return [
       String(doc.doc_number),
       toDateOnly(doc.issued_at),
+      doc.due_date ?? "",
       textCell(doc.client_name),
       textCell(status),
       textCell(doc.currency),

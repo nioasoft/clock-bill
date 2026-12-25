@@ -59,14 +59,14 @@ async function run(): Promise<void> {
       {
         status: "Paid",
         doc: {
-          doc_number: 7, issued_at: "2026-11-30T22:30:00.000Z", client_name: '=HYPERLINK("x")', currency: "ILS",
+          doc_number: 7, due_date: "2026-07-31", issued_at: "2026-11-30T22:30:00.000Z", client_name: '=HYPERLINK("x")', currency: "ILS",
           total: 100, discount_type: "percent", discount_value: 10, vat_rate_snapshot: 18, outstanding: 6.2,
         },
       },
     ],
     ["No", "Date"]
   );
-  assert.equal(csv, '\uFEFF"No","Date"\r\n7,2026-12-01,"\'=HYPERLINK(""x"")","Paid","ILS",90.00,16.20,106.20,6.20\r\n');
+  assert.equal(csv, '\uFEFF"No","Date"\r\n7,2026-12-01,2026-07-31,"\'=HYPERLINK(""x"")","Paid","ILS",90.00,16.20,106.20,6.20\r\n');
 
   // Sharing
   assert.equal(

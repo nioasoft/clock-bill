@@ -120,7 +120,7 @@ export function PdfReportContent({
         <div key={project.projectId} className="pdf-section" style={{ marginBottom: "1.5rem" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: "0.75rem", borderBottom: "1px solid #e2e8f0", paddingBottom: "0.5rem" }}>
             <h2 className="pdf-section-title" style={{ fontSize: "16px", fontWeight: "bold", margin: 0 }}>
-              <bdi>{project.projectName}</bdi>
+              <bdi>{project.projectName || t("report.retainer")}</bdi>
               {reportData.byClient.length > 1 && (
                 <span style={{ fontWeight: "normal", fontSize: "13px", color: "#64748b" }}> — <bdi>{project.clientName}</bdi></span>
               )}
@@ -208,7 +208,7 @@ export function PdfReportContent({
               {reportData.fixedCharges.map((line, i) => (
                 <tr key={`${line.projectId}-${line.month}-${i}`} style={{ borderBottom: "1px solid #f1f5f9" }}>
                   <td style={{ padding: "0.5rem 0.75rem", fontSize: "12px" }}>{line.month}</td>
-                  <td style={{ padding: "0.5rem 0.75rem", fontSize: "12px" }}><bdi>{line.projectName}</bdi></td>
+                  <td style={{ padding: "0.5rem 0.75rem", fontSize: "12px" }}><bdi>{line.projectName || t("report.retainer")}</bdi></td>
                   <td style={{ padding: "0.5rem 0.75rem", fontSize: "12px", fontWeight: "500" }}>{formatCurrency(line.amount, line.currency)}</td>
                 </tr>
               ))}

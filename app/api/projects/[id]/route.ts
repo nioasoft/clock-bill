@@ -2,6 +2,8 @@ import { createLogger } from "@/lib/logger";
 const logger = createLogger("api:projects:id");
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { feePausesAfterReopenSql } from "@/lib/recurring-fees";
+import { appToday } from "@/lib/dates";
 import { getUser } from "@/lib/auth";
 import { parseBody } from "@/lib/api-validation";
 
@@ -190,7 +192,7 @@ export async function PUT(
         notes: string | null;
       }>(
         `SELECT client_id, name, status, start_date, end_date,
-                fixed_monthly_enabled, fixed_monthly_fee, fixed_monthly_start_date, fixed_monthly_end_date,
+                fixed_monthly_enabled, fixed_monthly_fee, fixed_monthly_start_date::text, fixed_monthly_end_date::text,
                 billing_rounding, notes
          FROM projects
          WHERE id = $1 AND user_id = $2`,
@@ -267,7 +269,10 @@ export async function PUT(
          SET name = $1, status = $2, start_date = $3, end_date = $4,
              fixed_monthly_enabled = $5, fixed_monthly_fee = $6,
              fixed_monthly_start_date = $7, fixed_monthly_end_date = $8,
-             notes = $9, billing_rounding = $10, updated_at = NOW()
+             notes = $9, billing_rounding = $10, updated_at = NOW(),
+             -- A closed project stops charging its fixed fee; reopening resumes it.
+             closed_at = CASE WHEN $2 IN ('completed', 'archived') THEN COALESCE(closed_at, $13::date) END,
+             fee_pauses = CASE WHEN $2 IN ('completed', 'archived') THEN fee_pauses ELSE ${feePausesAfterReopenSql("$13")} END
          WHERE id = $11 AND user_id = $12
          RETURNING id, client_id, name, status, start_date, end_date,
                    fixed_monthly_enabled, fixed_monthly_fee, fixed_monthly_start_date, fixed_monthly_end_date,
@@ -285,6 +290,7 @@ export async function PUT(
           nextBillingRounding,
           projectId,
           user.id,
+          appToday(),
         ]
       );
 

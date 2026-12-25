@@ -1,4 +1,8 @@
+export type RecurringFeeType = "fixed_monthly" | "retainer";
+
+/** A monthly fee source. A retainer belongs to the client: its project is "". */
 export interface FixedChargeProject {
+  type?: RecurringFeeType;
   projectId: string;
   projectName: string;
   clientId: string;
@@ -17,7 +21,7 @@ export interface FixedChargeLine {
   month: string;
   amount: number;
   currency: string;
-  type: "fixed_monthly";
+  type: RecurringFeeType;
 }
 
 function parseDateOrDefault(value: string | null, fallback: string): Date {
@@ -87,7 +91,7 @@ export function calculateFixedMonthlyCharges(
           month: formatMonth(monthStart),
           amount: project.fixedMonthlyFee,
           currency: project.currency || "ILS",
-          type: "fixed_monthly",
+          type: project.type ?? "fixed_monthly",
         });
       }
     }

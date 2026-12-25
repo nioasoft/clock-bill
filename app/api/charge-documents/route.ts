@@ -4,13 +4,16 @@ import { getUser } from "@/lib/auth";
 import { parseBody } from "@/lib/api-validation";
 import { KNOWN_TEMPLATES, createChargeDocumentSchema } from "@/lib/schemas/charge-documents";
 import { buildLineFromEntry, computeDocumentTotal, documentMoney, outstanding, type BillableEntry, type ChargeLineDraft } from "@/lib/charge-documents";
-import { EFFECTIVE_RATE_SQL, PROFILE_JOIN_SQL } from "@/lib/entry-pricing";
+import { EFFECTIVE_RATE_SQL, PROFILE_JOIN_SQL, RETAINER_MINUTES_SQL, ROUNDED_MINUTES_SQL } from "@/lib/entry-pricing";
 import { resolveRounding } from "@/lib/rounding";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { createLogger } from "@/lib/logger";
 import { resolveDocumentLocale } from "@/lib/document-language";
 import { resolveVatRate, type ClientVatMode } from "@/lib/vat";
 import { validateComputedLines } from "@/lib/computed-lines-server";
+import { claimEntries } from "@/lib/charge-documents-server";
+import { appToday } from "@/lib/dates";
+import { resolveDueDate } from "@/lib/payment-terms";
 
 const logger = createLogger("charge-documents:list");
 
@@ -31,7 +34,8 @@ export async function GET(request: NextRequest) {
 
     const rows = await query(
       `SELECT d.id, d.doc_number, d.status, d.currency, d.total, d.issued_at, d.paid_at,
-              d.canceled_at, d.approved_at, d.approved_by, c.name AS client_name,
+              d.canceled_at, d.approved_at, d.approved_by, d.due_date::text AS due_date,
+              d.last_reminder_at, d.reminder_count, c.name AS client_name,
               d.vat_rate_snapshot, d.discount_type, d.discount_value,
               COALESCE((SELECT SUM(amount) FROM charge_document_payments p
                          WHERE p.document_id = d.id AND p.user_id = d.user_id), 0) AS paid_sum
@@ -73,13 +77,14 @@ export async function POST(request: NextRequest) {
 
     const parsed = await parseBody(request, createChargeDocumentSchema);
     if (!parsed.ok) return parsed.response;
-    const { clientId, pdfTemplate, notes, timeEntryIds, computedLines } = parsed.data;
+    const { clientId, pdfTemplate, notes, timeEntryIds, computedLines, dueDate } = parsed.data;
 
     const { withTransaction } = await import("@/lib/db");
 
     const result = await withTransaction(async (client: PoolClient) => {
       const clientRow = await client.query(
-        `SELECT currency, document_language, vat_mode FROM clients WHERE id = $1 AND user_id = $2`,
+        // Locked: two documents issued at once would both use up the same retainer hours.
+        `SELECT currency, document_language, vat_mode, payment_terms FROM clients WHERE id = $1 AND user_id = $2 FOR UPDATE`,
         [clientId, user.id]
       );
       if (clientRow.rowCount === 0) throw new Error("CLIENT_NOT_FOUND");
@@ -95,7 +100,7 @@ export async function POST(request: NextRequest) {
       // Profile-level billing base (cascade's lowest tier). Read once; used as
       // the rounding fallback when neither project nor client sets a mode.
       const profileBaseRow = await client.query(
-        `SELECT default_billing_rounding, vat_registered, vat_rate, preferred_pdf_template FROM user_profiles WHERE user_id = $1`,
+        `SELECT default_billing_rounding, vat_registered, vat_rate, preferred_pdf_template, payment_terms FROM user_profiles WHERE user_id = $1`,
         [user.id]
       );
       const baseRounding: string | null = profileBaseRow.rows[0]?.default_billing_rounding ?? null;
@@ -116,7 +121,7 @@ export async function POST(request: NextRequest) {
       if (timeEntryIds.length > 0) {
         const er = await client.query(
           `SELECT te.id, te.date::text AS "date", te.description, te.notes, te.billing_kind AS "billingKind",
-                  te.duration, te.quantity, ${EFFECTIVE_RATE_SQL} AS "rate", te.rate_label AS "rateLabel",
+                  te.duration, te.quantity, ${EFFECTIVE_RATE_SQL} AS "rate", ${RETAINER_MINUTES_SQL} AS "retainerMinutes", ${ROUNDED_MINUTES_SQL}::int AS "roundedMinutes", te.rate_label AS "rateLabel",
                   te.unit AS "unit",
                   te.item_ref AS "itemRef",
                   te.discount_percent AS "discountPercent",
@@ -146,7 +151,7 @@ export async function POST(request: NextRequest) {
 
       const projectNames = await validateComputedLines(client, user.id, clientId, computedLines);
 
-      const entryLines: ChargeLineDraft[] = entries.map(buildLineFromEntry);
+      const entryLines: ChargeLineDraft[] = entries.map((e) => buildLineFromEntry(e, documentLanguage));
       const computedDrafts: ChargeLineDraft[] = computedLines.map((c) => ({
         sourceType: c.sourceType,
         timeEntryId: null,
@@ -168,6 +173,12 @@ export async function POST(request: NextRequest) {
       const allLines = [...entryLines, ...computedDrafts];
       const total = computeDocumentTotal(allLines);
 
+      // Omitted = by the payment terms; explicit null = no due date.
+      const resolvedDueDate =
+        dueDate !== undefined
+          ? dueDate
+          : resolveDueDate(appToday(), clientRow.rows[0].payment_terms, profileBaseRow.rows[0]?.payment_terms);
+
       const counter = await client.query(
         `INSERT INTO user_profiles (id, user_id, next_charge_doc_number)
          VALUES (gen_random_uuid()::text, $1, 2)
@@ -180,10 +191,10 @@ export async function POST(request: NextRequest) {
 
       const doc = await client.query(
         `INSERT INTO charge_documents
-           (id, user_id, client_id, doc_number, status, currency, total, notes, pdf_template, document_language, vat_rate_snapshot, issued_at)
-         VALUES (gen_random_uuid()::text, $1, $2, $3, 'pending', $4, $5, $6, $7, $8, $9, NOW())
+           (id, user_id, client_id, doc_number, status, currency, total, notes, pdf_template, document_language, vat_rate_snapshot, due_date, issued_at)
+         VALUES (gen_random_uuid()::text, $1, $2, $3, 'pending', $4, $5, $6, $7, $8, $9, $10, NOW())
          RETURNING id, doc_number`,
-        [user.id, clientId, docNumber, currency, total, notes ?? null, template, documentLanguage, vatRateSnapshot]
+        [user.id, clientId, docNumber, currency, total, notes ?? null, template, documentLanguage, vatRateSnapshot, resolvedDueDate]
       );
       const documentId: string = doc.rows[0].id;
 
@@ -224,15 +235,8 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      if (entries.length > 0) {
-        const claim = await client.query(
-          `UPDATE time_entries SET charge_document_id = $1
-            WHERE id = ANY($2::text[]) AND user_id = $3 AND charge_document_id IS NULL AND written_off_at IS NULL`,
-          [documentId, entries.map((e) => e.id), user.id]
-        );
-        // Every selected entry must be claimed, or a line would point at an unlinked entry.
-        if (claim.rowCount !== entries.length) throw new Error("ENTRY_STATE_CHANGED");
-      }
+      // Every selected entry must be claimed, or a line would point at an unlinked entry.
+      if (!(await claimEntries(client, user.id, documentId, entries))) throw new Error("ENTRY_STATE_CHANGED");
 
       return { id: documentId, docNumber: doc.rows[0].doc_number };
     });

@@ -6,6 +6,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { query } from "@/lib/db";
+import { PAYMENT_TERMS } from "@/lib/payment-terms";
 import { getUser } from "@/lib/auth";
 import { parseBody } from "@/lib/api-validation";
 import { createLogger } from "@/lib/logger";
@@ -40,7 +41,8 @@ const updateProfileSchema = z.object({
   preferredPdfTemplate: z.string().max(100).nullable().optional(),
   invoicePrefix: z.string().max(100).nullable().optional(),
   nextInvoiceNumber: z.number().nullable().optional(),
-  paymentTerms: z.string().max(2000).nullable().optional(),
+  paymentTerms: z.enum(PAYMENT_TERMS).nullable().optional(),
+  paymentRemindersEnabled: z.boolean().optional(),
   bankName: z.string().max(200).nullable().optional(),
   bankAccountNumber: z.string().max(100).nullable().optional(),
   bankBranch: z.string().max(100).nullable().optional(),
@@ -97,6 +99,7 @@ export interface Profile {
   invoicePrefix: string | null;
   nextInvoiceNumber: number | null;
   paymentTerms: string | null;
+  paymentRemindersEnabled: boolean;
   bankName: string | null;
   bankAccountNumber: string | null;
   bankBranch: string | null;
@@ -160,7 +163,7 @@ export async function GET(): Promise<NextResponse> {
               COALESCE(show_website_on_doc, false) as "showWebsiteOnDoc",
               default_currency as "defaultCurrency", preferred_pdf_template as "preferredPdfTemplate",
               invoice_prefix as "invoicePrefix", next_invoice_number as "nextInvoiceNumber",
-              payment_terms as "paymentTerms", bank_name as "bankName",
+              payment_terms as "paymentTerms", payment_reminders_enabled as "paymentRemindersEnabled", bank_name as "bankName",
               bank_account_number as "bankAccountNumber", bank_branch as "bankBranch",
               bank_swift as "bankSwift", pdf_primary_color as "pdfPrimaryColor",
               pdf_accent_color as "pdfAccentColor",
@@ -304,6 +307,10 @@ export async function PATCH(request: Request): Promise<NextResponse> {
     if (body.paymentTerms !== undefined) {
       updates.push(`payment_terms = $${paramIndex++}`);
       values.push(body.paymentTerms);
+    }
+    if (body.paymentRemindersEnabled !== undefined) {
+      updates.push(`payment_reminders_enabled = $${paramIndex++}`);
+      values.push(body.paymentRemindersEnabled);
     }
 
     if (body.bankName !== undefined) {
@@ -484,7 +491,7 @@ export async function PATCH(request: Request): Promise<NextResponse> {
               COALESCE(show_website_on_doc, false) as "showWebsiteOnDoc",
                  default_currency as "defaultCurrency", preferred_pdf_template as "preferredPdfTemplate",
                  invoice_prefix as "invoicePrefix", next_invoice_number as "nextInvoiceNumber",
-                 payment_terms as "paymentTerms", bank_name as "bankName",
+                 payment_terms as "paymentTerms", payment_reminders_enabled as "paymentRemindersEnabled", bank_name as "bankName",
                  bank_account_number as "bankAccountNumber", bank_branch as "bankBranch",
                  bank_swift as "bankSwift", pdf_primary_color as "pdfPrimaryColor",
                  pdf_accent_color as "pdfAccentColor",

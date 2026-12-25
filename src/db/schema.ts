@@ -129,7 +129,10 @@ export const userProfiles = pgTable("user_profiles", {
   nextChargeDocNumber: integer("next_charge_doc_number").notNull().default(1),
   // Per-user counter for item-line reference numbers (time_entries.item_ref).
   nextItemRef: integer("next_item_ref").notNull().default(1),
+  // Default payment-terms code (lib/payment-terms.ts).
   paymentTerms: text("payment_terms"),
+  // Email the business's clients before/after a document's due date. Opt-in.
+  paymentRemindersEnabled: boolean("payment_reminders_enabled").notNull().default(false),
   // Bank details
   bankName: text("bank_name"),
   bankAccountNumber: text("bank_account_number"),
@@ -254,6 +257,14 @@ export const clients = pgTable(
     retainerHours: doublePrecision("retainer_hours"),
     retainerMonthlyFee: doublePrecision("retainer_monthly_fee"),
     overageRate: doublePrecision("overage_rate"),
+    // First month (YYYY-MM) the retainer covers; earlier work stays hourly.
+    retainerStartMonth: text("retainer_start_month"),
+    // Set while deactivated: its monthly fees end here.
+    closedAt: date("closed_at"),
+    // Months not charged after a reopen: [{from,to}] as YYYY-MM.
+    feePauses: jsonb("fee_pauses").notNull().default([]),
+    // Payment-terms code (lib/payment-terms.ts). NULL = the business default.
+    paymentTerms: text("payment_terms"),
     notes: text("notes"),
     isActive: boolean("is_active").default(true),
     // Explicit "keep this client active" bump for the plan cap. NULL => rank by
@@ -268,6 +279,10 @@ export const clients = pgTable(
     check("clients_default_rate_check", sql`${table.defaultRate} IS NULL OR ${table.defaultRate} >= 0`),
     check("clients_retainer_monthly_fee_check", sql`${table.retainerMonthlyFee} IS NULL OR ${table.retainerMonthlyFee} >= 0`),
     check("clients_overage_rate_check", sql`${table.overageRate} IS NULL OR ${table.overageRate} >= 0`),
+    check(
+      "clients_retainer_start_month_check",
+      sql`${table.retainerStartMonth} IS NULL OR ${table.retainerStartMonth} ~ '^\\d{4}-(0[1-9]|1[0-2])$'`
+    ),
     check(
       "clients_billing_rounding_check",
       sql`${table.billingRounding} IS NULL OR ${table.billingRounding} IN ('none', 'tenth_hour_up', 'quarter_hour_up', 'half_hour_up', 'hour_up')`
@@ -341,6 +356,9 @@ export const projects = pgTable(
     fixedMonthlyFee: doublePrecision("fixed_monthly_fee"),
     fixedMonthlyStartDate: date("fixed_monthly_start_date"),
     fixedMonthlyEndDate: date("fixed_monthly_end_date"),
+    // When the project was completed/archived; its fixed fee stops after that month.
+    closedAt: date("closed_at"),
+    feePauses: jsonb("fee_pauses").notNull().default([]),
     // Per-project override of the client's hourly time-rounding policy.
     // NULL => inherit the client setting; otherwise 'none' | 'hour_up' | 'half_hour_up'.
     billingRounding: text("billing_rounding"),
@@ -447,6 +465,11 @@ export const timeEntries = pgTable(
     // Per-entry discount (%), applied to the line amount at billing time.
     // NULL = no discount. Editable until the entry is settled into a document.
     discountPercent: doublePrecision("discount_percent"),
+    // Set when a retainer client's entry is billed: minutes charged beyond the
+    // retainer's hours, and at what rate. NULL = ordinary hourly entry.
+    retainerOverageMinutes: integer("retainer_overage_minutes"),
+    retainerOverageRate: doublePrecision("retainer_overage_rate"),
+    retainerCoveredMinutes: integer("retainer_covered_minutes"),
     createdAt: timestamp("created_at").defaultNow(),
     updatedAt: timestamp("updated_at").defaultNow(),
   },
@@ -626,6 +649,14 @@ export const chargeDocuments = pgTable(
     // Last time this document was emailed to the client + the address used.
     lastSentAt: timestamp("last_sent_at"),
     sentToEmail: text("sent_to_email"),
+    // Payment due date, from the payment terms at issue time; editable.
+    dueDate: date("due_date"),
+    // Automatic payment reminders to the client (also needs the profile switch).
+    remindersEnabled: boolean("reminders_enabled").notNull().default(true),
+    lastReminderAt: timestamp("last_reminder_at"),
+    lastReminderStage: integer("last_reminder_stage"),
+    reminderCount: integer("reminder_count").notNull().default(0),
+    reminderRetryAfter: timestamp("reminder_retry_after"),
     issuedAt: timestamp("issued_at"),
     paidAt: timestamp("paid_at"),
     canceledAt: timestamp("canceled_at"),
@@ -642,6 +673,9 @@ export const chargeDocuments = pgTable(
     unique().on(table.userId, table.docNumber),
     index("idx_charge_documents_user_id").on(table.userId),
     index("idx_charge_documents_user_id_client_id").on(table.userId, table.clientId),
+    index("idx_charge_documents_open_due")
+      .on(table.dueDate)
+      .where(sql`${table.dueDate} IS NOT NULL AND ${table.status} IN ('pending', 'partial')`),
     index("idx_charge_documents_user_id_status").on(table.userId, table.status),
     check("charge_documents_total_check", sql`${table.total} IS NULL OR ${table.total} >= 0`),
     check(

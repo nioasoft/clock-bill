@@ -38,6 +38,8 @@ interface BillableEntryRow {
   unit: string | null;
   item_ref: number | null;
   discount_percent: number | null;
+  /** Minutes charged beyond the retainer; null when the client isn't on one. */
+  retainer_minutes: number | null;
   project_name: string;
   currency: string;
   // Resolved hourly rounding mode (project override ?? client default) from the API.
@@ -47,6 +49,8 @@ interface BillableEntryRow {
 interface BillableData {
   entries: BillableEntryRow[];
   computedLines: ComputedRow[];
+  /** From the payment terms; null when none are set. */
+  defaultDueDate: string | null;
   /** Unbilled work the chosen period hides, or null when there is none. */
   outsidePeriod?: OutsidePeriod | null;
 }
@@ -70,6 +74,7 @@ function entryPrice(entry: BillableEntryRow): EntryPrice {
     rate: entry.rate,
     billingRounding: entry.billing_rounding,
     discountPercent: entry.discount_percent,
+    retainerMinutes: entry.retainer_minutes,
   });
 }
 
@@ -106,6 +111,7 @@ export default function BillableTab({
 
   const [selectedEntryIds, setSelectedEntryIds] = useState<Set<string>>(new Set());
   const [selectedComputed, setSelectedComputed] = useState<Set<string>>(new Set());
+  const [dueDate, setDueDate] = useState("");
   const [issuing, setIssuing] = useState(false);
 
   // Bumping this re-triggers the billable fetch (retry button, post-issue reload).
@@ -176,8 +182,14 @@ export default function BillableTab({
         if (!json.success) throw new Error(json.message || "load failed");
         const loaded = json.data as BillableData;
         setData(loaded);
+        setDueDate(loaded.defaultDueDate ?? "");
         // "Everything unbilled" is for billing it all: start with it ticked.
-        if (filterMode === "all") setSelectedEntryIds(new Set(loaded.entries.map((e) => e.id)));
+        if (filterMode === "all") {
+          setSelectedEntryIds(new Set(loaded.entries.map((e) => e.id)));
+          setSelectedComputed(
+            new Set(loaded.computedLines.filter((l) => l.suggested && !l.possiblyBilled).map(computedKey))
+          );
+        }
         setState("ready");
       } catch (error) {
         if (ignore) return;
@@ -265,6 +277,7 @@ export default function BillableTab({
           clientId,
           timeEntryIds: Array.from(selectedEntryIds),
           computedLines,
+          dueDate: dueDate || null,
         }),
       });
       const json = await response.json();
@@ -448,7 +461,8 @@ export default function BillableTab({
               <ul className="divide-y divide-border">
                 {data.entries.map((entry) => {
                   const selected = selectedEntryIds.has(entry.id);
-                  const { amount, billedMinutes } = entryPrice(entry);
+                  const { amount, billedMinutes, chargedMinutes } = entryPrice(entry);
+                  const covered = billedMinutes - chargedMinutes;
                   return (
                     <li key={entry.id}>
                       <label className="flex items-start gap-3 p-4 min-h-[44px] cursor-pointer hover:bg-muted/40 transition-colors">
@@ -489,6 +503,13 @@ export default function BillableTab({
                                   {t("billable.actualDuration", { duration: formatDuration(entry.duration, locale) })}
                                 </span>
                               )}
+                            {covered > 0 && (
+                              <span className="rounded-full bg-success/10 px-1.5 py-0.5 text-[11px] font-medium text-success">
+                                {chargedMinutes === 0
+                                  ? t("billable.inRetainer")
+                                  : t("billable.partlyInRetainer", { duration: formatDuration(covered, locale) })}
+                              </span>
+                            )}
                             {entry.rate_label && <span>· <bdi>{entry.rate_label}</bdi></span>}
                             {entry.billing_kind === "item" &&
                               entry.item_ref != null && (
@@ -516,6 +537,21 @@ export default function BillableTab({
           {data.computedLines.length > 0 && (
             <FixedChargeLines lines={data.computedLines} selected={selectedComputed} onToggle={toggleComputed} />
           )}
+
+          <div className="rounded-[var(--radius-card)] border border-border bg-card p-4">
+            <label htmlFor="billDueDate" className="block text-sm font-medium text-foreground">{t("billable.dueDateLabel")}</label>
+            <input
+              id="billDueDate"
+              type="date"
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+              aria-describedby="billDueDate-hint"
+              className="mt-1.5 min-h-11 w-44 rounded-[var(--radius)] border border-border px-3 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+            />
+            <p id="billDueDate-hint" className="mt-1 text-xs text-muted-foreground">
+              {t(data.defaultDueDate ? "billable.dueDateFromTerms" : "billable.dueDateOptional")}
+            </p>
+          </div>
         </div>
       )}
 

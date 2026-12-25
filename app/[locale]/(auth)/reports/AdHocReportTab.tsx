@@ -105,7 +105,7 @@ interface FixedChargeEntry {
   month: string;
   amount: number;
   currency: string;
-  type: "fixed_monthly";
+  type: "fixed_monthly" | "retainer";
 }
 
 interface ClientSummary {
@@ -921,7 +921,7 @@ export default function AdHocReportTab({
                       className="flex flex-col gap-2 rounded-[var(--radius)] border border-border/30 bg-surface/50 p-3 transition-colors hover:bg-surface sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="flex-1">
-                        <p className="font-medium"><bdi>{project.projectName}</bdi></p>
+                        <p className="font-medium"><bdi>{project.projectName || t("report.retainer")}</bdi></p>
                         <p className="text-sm text-muted-foreground">
                           <bdi>{project.clientName}</bdi> • {project.pricingModel}
                         </p>
@@ -991,7 +991,7 @@ export default function AdHocReportTab({
                       className="flex flex-col gap-2 rounded-[var(--radius)] border border-border/30 bg-surface/50 p-3 transition-colors hover:bg-surface sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="flex-1">
-                        <p className="font-medium"><bdi>{line.projectName}</bdi></p>
+                        <p className="font-medium"><bdi>{line.projectName || t("report.retainer")}</bdi></p>
                         <p className="text-sm text-muted-foreground">
                           <bdi>{line.clientName}</bdi> • {line.month}
                         </p>
@@ -1000,7 +1000,7 @@ export default function AdHocReportTab({
                         <p className="font-mono text-lg font-semibold">
                           {formatCurrency(line.amount, line.currency)}
                         </p>
-                        <p className="text-sm text-muted-foreground">{t("report.fixedMonthly")}</p>
+                        <p className="text-sm text-muted-foreground">{t(line.type === "retainer" ? "report.retainer" : "report.fixedMonthly")}</p>
                       </div>
                     </div>
                   ))}

@@ -11,6 +11,7 @@ import { SimpleSelect } from "@/components/ui/simple-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useClients } from "@/hooks/use-clients";
 import { appToday } from "@/lib/dates";
+import { daysOverdue } from "@/lib/payment-terms";
 import { buildDocumentsCsv, type CsvDocument } from "./documentsCsv";
 import ChargeDocumentView from "./ChargeDocumentView";
 import { STATUS_META, displayStatus, matchesFilter, type ChargeDocDisplayStatus, type ChargeDocFilter } from "./statusMeta";
@@ -24,6 +25,9 @@ interface DocumentRow extends CsvDocument {
   approved_at: string | null;
   approved_by: string | null;
 }
+
+/** "Overdue" cuts across the statuses: open, with a due date that passed. */
+type ListFilter = ChargeDocFilter | "overdue";
 
 type LoadState = "loading" | "error" | "ready";
 
@@ -42,9 +46,10 @@ function StatusBadge({ display }: { display: ChargeDocDisplayStatus }) {
 /** Status sort order: pending first, then partial, then paid, then canceled. */
 const STATUS_ORDER: Record<string, number> = { pending: 0, partial: 1, paid: 2, canceled: 3 };
 
-const FILTER_OPTIONS: { value: ChargeDocFilter; labelKey: string }[] = [
+const FILTER_OPTIONS: { value: ListFilter; labelKey: string }[] = [
   { value: "active", labelKey: "documents.filterActive" },
   { value: "all", labelKey: "documents.filterAll" },
+  { value: "overdue", labelKey: "documents.filterOverdue" },
   { value: "pending", labelKey: "status.pending" },
   { value: "approved", labelKey: "status.approved" },
   { value: "partial", labelKey: "status.partial" },
@@ -89,7 +94,7 @@ export default function DocumentsTab({
   const [openId, setOpenId] = useState<string | null>(null);
   // True only for a doc opened via initialOpenId (freshly issued) — drives the PDF prompt.
   const [autoPrompt, setAutoPrompt] = useState(false);
-  const [filter, setFilter] = useState<ChargeDocFilter>("active");
+  const [filter, setFilter] = useState<ListFilter>("active");
   const { data: clients = [] } = useClients<{ id: string; name: string }>();
   const loadSeq = useRef(0);
 
@@ -99,8 +104,8 @@ export default function DocumentsTab({
   const visible = useMemo(
     () =>
       docs
-        .map((doc) => ({ doc, display: displayStatus(doc.status, doc.approved_at) }))
-        .filter(({ display }) => matchesFilter(display, filter)),
+        .map((doc) => ({ doc, display: displayStatus(doc.status, doc.approved_at), overdue: daysOverdue({ status: doc.status, dueDate: doc.due_date }, appToday()) }))
+        .filter(({ display, overdue }) => (filter === "overdue" ? overdue > 0 : matchesFilter(display, filter))),
     [docs, filter]
   );
 
@@ -148,7 +153,7 @@ export default function DocumentsTab({
   const exportCsv = () => {
     const csv = buildDocumentsCsv(
       visible.map(({ doc, display }) => ({ doc, status: t(STATUS_META[display].labelKey) })),
-      ["number", "date", "client", "status", "currency", "net", "vat", "gross", "outstanding"].map((key) =>
+      ["number", "date", "dueDate", "client", "status", "currency", "net", "vat", "gross", "outstanding"].map((key) =>
         t(`documents.csv.${key}`)
       )
     );
@@ -234,7 +239,7 @@ export default function DocumentsTab({
         <SimpleSelect
           id="documents-status-filter"
           value={filter}
-          onChange={(value) => setFilter(value as ChargeDocFilter)}
+          onChange={(value) => setFilter(value as ListFilter)}
           options={FILTER_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))}
         />
         </div>
@@ -267,7 +272,7 @@ export default function DocumentsTab({
         </div>
       ) : (
         <div className="space-y-3">
-          {visible.map(({ doc: d, display }) => {
+          {visible.map(({ doc: d, display, overdue }) => {
             const meta = STATUS_META[display];
             return (
             <button
@@ -277,12 +282,18 @@ export default function DocumentsTab({
               className={`flex min-h-14 w-full flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-border p-4 text-start transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${meta.surface}`}
             >
               <div className="space-y-1">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-foreground">{t("documents.docNumber", { number: d.doc_number })}</span>
                   <StatusBadge display={display} />
+                  {overdue > 0 && (
+                    <span className="inline-flex items-center rounded-[var(--radius)] border border-destructive/30 bg-destructive/10 px-2.5 py-0.5 text-xs font-medium text-destructive">
+                      {t("collection.overdueDays", { count: overdue })}
+                    </span>
+                  )}
                 </div>
                 <div className="text-sm text-muted-foreground">
                   <bdi>{d.client_name}</bdi> · {formatDate(d.issued_at, undefined, locale)}
+                  {d.due_date && d.outstanding > 0 && d.status !== "canceled" && <> · {t("documents.dueOn", { date: formatDate(d.due_date, undefined, locale) })}</>}
                 </div>
               </div>
               <div className="text-end">

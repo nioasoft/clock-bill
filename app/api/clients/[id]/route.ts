@@ -2,6 +2,10 @@ import { createLogger } from "@/lib/logger";
 const logger = createLogger("api:clients:id");
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { appToday } from "@/lib/dates";
+import { feePausesAfterReopenSql } from "@/lib/recurring-fees";
+import { PAYMENT_TERMS } from "@/lib/payment-terms";
+import { PERIOD_MONTH } from "@/lib/schemas/charge-documents";
 import { getUser } from "@/lib/auth";
 import { parseBody } from "@/lib/api-validation";
 import { clientRatesSchema } from "@/lib/schemas/rates";
@@ -28,9 +32,13 @@ const updateClientSchema = z.object({
   vatMode: z.enum(["add", "exempt"]).nullish(),
   settlementBillingDay: z.number().int().min(1).max(31).nullable().optional(),
   isRetainer: z.boolean().nullish(),
-  retainerHours: z.number().nullish(),
-  retainerMonthlyFee: z.number().nullish(),
-  overageRate: z.number().nullish(),
+  retainerHours: z.number().min(0).max(744).nullish(),
+  retainerMonthlyFee: z.number().min(0).nullish(),
+  overageRate: z.number().min(0).nullish(),
+  /** First month the retainer covers; defaults to the current one. */
+  retainerStartMonth: z.string().regex(PERIOD_MONTH, "חודש לא תקין").nullish(),
+  /** null = the business default. */
+  paymentTerms: z.enum(PAYMENT_TERMS).nullish(),
   notes: z.string().max(5000).nullish(),
   rates: clientRatesSchema.nullish(),
 });
@@ -77,12 +85,14 @@ export async function GET(
         retainer_hours: number | null;
         retainer_monthly_fee: number | null;
         overage_rate: number | null;
+        retainer_start_month: string | null;
+        payment_terms: string | null;
         notes: string | null;
         is_active: boolean;
         created_at: string;
       }>(
         `SELECT id, name, contact_name, email, phone, address, default_rate,
-                currency, billing_rounding, document_language, vat_mode, settlement_billing_day, is_retainer, retainer_hours, retainer_monthly_fee, overage_rate,
+                currency, billing_rounding, document_language, vat_mode, settlement_billing_day, is_retainer, retainer_hours, retainer_monthly_fee, overage_rate, retainer_start_month, payment_terms,
                 notes, is_active, created_at
          FROM clients
          WHERE id = $1 AND user_id = $2`,
@@ -130,6 +140,8 @@ export async function GET(
         retainerHours: client.retainer_hours,
         retainerMonthlyFee: client.retainer_monthly_fee,
         overageRate: client.overage_rate,
+        retainerStartMonth: client.retainer_start_month,
+        paymentTerms: client.payment_terms,
         notes: client.notes,
         isActive: client.is_active,
         createdAt: client.created_at,
@@ -169,7 +181,13 @@ export async function PUT(
 
     const parsed = await parseBody(request, updateClientSchema);
     if (!parsed.ok) return parsed.response;
-    const { name, contactName, email, phone, address, defaultRate, currency, billingRounding, documentLanguage, vatMode, settlementBillingDay, isRetainer, retainerHours, retainerMonthlyFee, overageRate, notes, rates } = parsed.data;
+    const { name, contactName, email, phone, address, defaultRate, currency, billingRounding, documentLanguage, vatMode, settlementBillingDay, isRetainer, retainerHours, retainerMonthlyFee, overageRate, retainerStartMonth, paymentTerms, notes, rates } = parsed.data;
+    if (isRetainer && !((retainerMonthlyFee ?? 0) > 0)) {
+      return NextResponse.json(
+        { success: false, error_code: "RETAINER_FEE_REQUIRED", message: "ללקוח בריטיינר יש להזין סכום חודשי גדול מ-0" },
+        { status: 400 }
+      );
+    }
     const { id: clientId } = await params;
 
     const { withTransaction } = await import("@/lib/db");
@@ -205,6 +223,8 @@ export async function PUT(
       retainer_hours: number | null;
       retainer_monthly_fee: number | null;
       overage_rate: number | null;
+      retainer_start_month: string | null;
+      payment_terms: string | null;
       notes: string | null;
       is_active: boolean;
       created_at: string;
@@ -232,10 +252,14 @@ export async function PUT(
          SET name = $1, contact_name = $2, email = $3, phone = $4, address = $5, default_rate = COALESCE($6, default_rate),
              currency = $7, is_retainer = $8, retainer_hours = $9, retainer_monthly_fee = $10, overage_rate = $11,
              notes = $12, billing_rounding = CASE WHEN $19 THEN $13 ELSE billing_rounding END, document_language = $14, vat_mode = $15,
-             settlement_billing_day = $16
+             settlement_billing_day = $16,
+             -- Omitted start = keep the stored one; a retainer switched on (again) starts this month.
+             retainer_start_month = CASE WHEN $8
+               THEN COALESCE($20, CASE WHEN is_retainer THEN retainer_start_month END, $21) ELSE retainer_start_month END,
+             payment_terms = CASE WHEN $22 THEN $23 ELSE payment_terms END
          WHERE id = $17 AND user_id = $18
          RETURNING id, name, contact_name, email, phone, address, default_rate,
-                   currency, billing_rounding, document_language, vat_mode, settlement_billing_day, is_retainer, retainer_hours, retainer_monthly_fee, overage_rate,
+                   currency, billing_rounding, document_language, vat_mode, settlement_billing_day, is_retainer, retainer_hours, retainer_monthly_fee, overage_rate, retainer_start_month, payment_terms,
                    notes, is_active, created_at`,
         [
           name.trim(),
@@ -258,6 +282,10 @@ export async function PUT(
           user.id,
           // Omitted = keep; explicit null = back to the profile default.
           billingRounding !== undefined,
+          retainerStartMonth ?? null,
+          appToday().slice(0, 7),
+          paymentTerms !== undefined,
+          paymentTerms ?? null,
         ]
       );
 
@@ -335,6 +363,8 @@ export async function PUT(
         retainerHours: client.retainer_hours,
         retainerMonthlyFee: client.retainer_monthly_fee,
         overageRate: client.overage_rate,
+        retainerStartMonth: client.retainer_start_month,
+        paymentTerms: client.payment_terms,
         notes: client.notes,
         isActive: client.is_active,
         createdAt: client.created_at,
@@ -409,10 +439,10 @@ export async function PATCH(
       // update + existence check + re-read into one round-trip.
       const clientResult = await db.query<RestoredClientRow>(
         `UPDATE clients
-         SET is_active = TRUE
+         SET is_active = TRUE, fee_pauses = ${feePausesAfterReopenSql("$3")}, closed_at = NULL
          WHERE id = $1 AND user_id = $2
          RETURNING id, name, contact_name, email, phone, address, default_rate, notes, is_active, created_at`,
-        [clientId, user.id]
+        [clientId, user.id, appToday()]
       );
 
       return { overLimit: false as const, client: clientResult.rows[0] as RestoredClientRow | undefined };
@@ -488,10 +518,10 @@ export async function DELETE(
     // existence check into one round-trip (404 when no row matched).
     const deleteResult = await query<{ id: string }>(
       `UPDATE clients
-       SET is_active = FALSE
+       SET is_active = FALSE, closed_at = COALESCE(closed_at, $3::date)
        WHERE id = $1 AND user_id = $2
        RETURNING id`,
-      [clientId, user.id]
+      [clientId, user.id, appToday()]
     );
 
     if (deleteResult.rows.length === 0) {
