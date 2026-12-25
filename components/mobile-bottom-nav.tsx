@@ -3,10 +3,10 @@
 import { Link } from "@/src/i18n/navigation";
 import { usePathname } from "@/src/i18n/navigation";
 import { useTranslations } from "next-intl";
-import { Home, Clock, Users, FolderKanban, FileText, MessageSquare, Settings, Shield } from "lucide-react";
+import { Home, Clock, Users, Tag, FolderKanban, FileText, MessageSquare, Settings, Shield } from "lucide-react";
 import { isNavItemActive, navItemDefs } from "@/lib/nav-items";
 
-const iconMap = { Home, Clock, Users, FolderKanban, FileText, MessageSquare, Settings, Shield } as const;
+const iconMap = { Home, Clock, Users, Tag, FolderKanban, FileText, MessageSquare, Settings, Shield } as const;
 
 const visibleNavItems = navItemDefs.filter(
   (item) => !item.adminOnly && !item.mobileHidden

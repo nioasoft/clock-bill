@@ -13,12 +13,13 @@ export interface NavItemDef {
     | "entries"
     | "tasks"
     | "clients"
+    | "items"
     | "reports"
     | "feedback"
     | "settings"
     | "admin";
   href: string;
-  iconName: "Home" | "Clock" | "Users" | "FolderKanban" | "FileText" | "MessageSquare" | "Settings" | "Shield";
+  iconName: "Home" | "Clock" | "Users" | "Tag" | "FolderKanban" | "FileText" | "MessageSquare" | "Settings" | "Shield";
   adminOnly?: boolean;
   /** Excluded from the mobile bottom nav (still shown in the desktop sidebar). */
   mobileHidden?: boolean;
@@ -33,11 +34,12 @@ export const navItemDefs: NavItemDef[] = [
   { labelKey: "dashboard", href: "/", iconName: "Home" },
   { labelKey: "entries", href: "/entries", iconName: "Clock", mobileLabelKey: "entriesMobile" },
   { labelKey: "tasks", href: "/tasks", iconName: "FolderKanban" },
-  // Clients + reports are pulled off the mobile bottom bar to keep it to 4 tabs
+  // Clients, items + reports are pulled off the mobile bottom bar to keep it to 4 tabs
   // (dashboard/entries/tasks/settings). On mobile they live in the avatar
   // account sheet (see mobile-account-menu.tsx); the desktop sidebar ignores
   // mobileHidden and still shows them.
   { labelKey: "clients", href: "/clients", iconName: "Users", mobileHidden: true },
+  { labelKey: "items", href: "/items", iconName: "Tag", mobileHidden: true },
   { labelKey: "reports", href: "/reports", iconName: "FileText", mobileHidden: true },
   // Feedback is also off the mobile bar — reachable from the settings page.
   { labelKey: "feedback", href: "/feedback", iconName: "MessageSquare", mobileHidden: true },

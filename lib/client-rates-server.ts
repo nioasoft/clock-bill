@@ -5,6 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
+import { applyRateChange, type RateChange } from "./rate-changes";
 import type { ClientRateInput } from "./schemas/rates";
 
 export interface ExistingRate {
@@ -75,4 +76,49 @@ export async function saveClientRates(
       rates.map((r) => r.projectId ?? null),
     ]
   );
+}
+
+export type ChangeRateFailure = "clientNotFound" | "planLocked" | "invalidProject" | "notFound" | "duplicate" | "full";
+
+/**
+ * Apply one change to a client's rates in the caller's transaction. Locks the
+ * client row first, so two edits at once can't overwrite each other's list.
+ * Returns null on success.
+ */
+export async function changeClientRate(
+  tx: PoolClient,
+  userId: string,
+  clientId: string,
+  change: RateChange
+): Promise<ChangeRateFailure | null> {
+  const owned = await tx.query(`SELECT id FROM clients WHERE id = $1 AND user_id = $2 FOR UPDATE`, [clientId, userId]);
+  if (owned.rows.length === 0) return "clientNotFound";
+  const { getLockedClientIds } = await import("./plan-guard");
+  if ((await getLockedClientIds(userId, tx)).has(clientId)) return "planLocked";
+
+  // An id from another client would be stored and then never offered anywhere.
+  const projectId = change.type === "add" ? change.rate.projectId : change.type === "update" ? change.fields.projectId : null;
+  if (projectId) {
+    const project = await tx.query(
+      `SELECT id FROM projects WHERE id = $1 AND client_id = $2 AND user_id = $3`,
+      [projectId, clientId, userId]
+    );
+    if (project.rows.length === 0) return "invalidProject";
+  }
+
+  const current = await tx.query<ClientRateInput>(
+    `SELECT id, kind, name, rate, is_default AS "isDefault", unit, project_id AS "projectId"
+       FROM client_rates WHERE client_id = $1 AND user_id = $2 ORDER BY created_at, id`,
+    [clientId, userId]
+  );
+  const result = applyRateChange(current.rows, change);
+  if (!result.ok) return result.reason;
+  await saveClientRates(tx, userId, clientId, result.rates);
+
+  // The client's plain default follows its default hourly rate; with none left it stays.
+  const fallback = result.rates.find((r) => r.kind === "hourly" && r.isDefault);
+  if (fallback) {
+    await tx.query(`UPDATE clients SET default_rate = $1 WHERE id = $2 AND user_id = $3`, [fallback.rate, clientId, userId]);
+  }
+  return null;
 }

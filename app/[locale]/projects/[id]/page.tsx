@@ -11,7 +11,8 @@ import { validateRequired, validateDateRange } from "@/lib/validation";
 import { useValidationMessage } from "@/lib/validation-messages";
 import { resolveRounding, ROUNDING_MODES, type RoundingMode } from "@/lib/rounding";
 import { messageForError } from "@/lib/api-error";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { Pencil } from "lucide-react";
 import { SimpleSelect } from "@/components/ui/simple-select";
 import { useProfile } from "@/hooks/use-profile";
 import { useQueryClient } from "@tanstack/react-query";
@@ -20,13 +21,17 @@ import { useUserFormats } from "@/hooks/use-user-formats";
 import { LoadError } from "@/components/load-error";
 import { DeleteProjectConfirm } from "./delete-project-confirm";
 import { projectToForm, type ProjectForm } from "./project-form";
-import { Button } from "@/components/ui/button";
+import { ProjectStatusBadge } from "@/components/projects/status-badge";
+import { ClientRatesCard } from "@/components/rates/client-rates-card";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { formatCurrency } from "@/lib/currency";
 
 interface Project {
   id: string;
   name: string;
   clientId: string;
   clientName: string;
+  currency?: string;
   status: string;
   startDate: string | null;
   endDate: string | null;
@@ -45,6 +50,7 @@ interface Project {
 export default function ProjectDetailsPage() {
   const t = useTranslations("Projects");
   const tRoot = useTranslations();
+  const locale = useLocale();
   const tRounding = useTranslations("Rounding");
   const resolveValidation = useValidationMessage();
   const formats = useUserFormats();
@@ -413,34 +419,6 @@ export default function ProjectDetailsPage() {
     }
   };
 
-  const getStatusLabel = (status: string) => {
-    switch (status) {
-      case "active":
-        return t("status.active");
-      case "completed":
-        return t("status.completed");
-      case "paused":
-        return t("status.paused");
-      case "archived":
-        return t("status.archived");
-      default:
-        return status;
-    }
-  };
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case "active":
-        return "bg-success/10 text-success";
-      case "completed":
-        return "bg-secondary-light text-secondary";
-      case "paused":
-        return "bg-accent text-accent-foreground";
-      default:
-        return "bg-muted text-foreground";
-    }
-  };
-
   const formatDuration = (minutes: number): string => {
     const hours = Math.floor(minutes / 60);
     const mins = minutes % 60;
@@ -494,22 +472,33 @@ export default function ProjectDetailsPage() {
               {formError}
             </div>
           )}
-          <div className="mb-6 flex flex-col gap-4 rounded-[var(--radius-card)] border border-border bg-card p-5 sm:flex-row sm:items-center sm:justify-between">
+          <header className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
               <div className="flex items-center gap-3">
-                <h1 className="font-display text-2xl font-bold tracking-tight text-foreground truncate">{project.name}</h1>
-                <span className={`inline-flex shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${getStatusColor(project.status)}`}>
-                  {getStatusLabel(project.status)}
-                </span>
+                <h1 dir="auto" className="truncate font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{project.name}</h1>
+                <ProjectStatusBadge status={project.status} />
               </div>
               <Link
                 href={`/clients/${project.clientId}`}
-                className="mt-1 inline-block text-sm text-muted-foreground hover:text-foreground"
+                className="mt-1 inline-block text-sm text-muted-foreground hover:text-foreground hover:underline"
               >
-                {project.clientName}
+                <bdi>{project.clientName}</bdi>
               </Link>
             </div>
-          </div>
+            {project.status !== "archived" && (
+              <div className="flex shrink-0 gap-2">
+                {project.status !== "completed" && (
+                  <Link href={`/entries?new=manual&projectId=${projectId}`} className={buttonVariants({ className: "flex-1 sm:flex-initial" })}>
+                    {t("actions.logWork")}
+                  </Link>
+                )}
+                <Button variant="outline" onClick={() => setShowEditForm(!showEditForm)}>
+                  <Pencil className="h-4 w-4" aria-hidden="true" />
+                  {t("actions.edit")}
+                </Button>
+              </div>
+            )}
+          </header>
         <div ref={actionsRef} className="scroll-mt-20" />
         {/* Delete Confirmation Dialog */}
         {showDeleteConfirm && (
@@ -815,21 +804,21 @@ export default function ProjectDetailsPage() {
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-[var(--radius-card)] border border-border bg-card p-4">
             <dt className="text-xs font-medium text-muted-foreground">{t("stats.totalHours")}</dt>
-            <dd className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-foreground">
+            <dd className="mt-1.5 font-mono text-xl font-bold tabular-nums text-foreground">
               {statsLoading ? "…" : projectStats?.totalHours?.toFixed(1) || "0.0"}
             </dd>
           </div>
           <div className="rounded-[var(--radius-card)] border border-border bg-card p-4">
             <dt className="text-xs font-medium text-muted-foreground">{t("stats.entryCount")}</dt>
-            <dd className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-foreground">
+            <dd className="mt-1.5 font-mono text-xl font-bold tabular-nums text-foreground">
               {statsLoading ? "…" : projectStats?.entryCount || 0}
             </dd>
           </div>
           <div className="rounded-[var(--radius-card)] border border-border bg-card p-4">
             <dt className="text-xs font-medium text-muted-foreground">{t("stats.fixedMonthly")}</dt>
-            <dd className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-foreground">
+            <dd className="mt-1.5 font-mono text-xl font-bold tabular-nums text-foreground">
               {project.fixedMonthlyEnabled && project.fixedMonthlyFee
-                ? project.fixedMonthlyFee.toFixed(0)
+                ? <bdi>{formatCurrency(project.fixedMonthlyFee, project.currency ?? "ILS", locale)}</bdi>
                 : "—"}
             </dd>
           </div>
@@ -841,8 +830,38 @@ export default function ProjectDetailsPage() {
           </div>
         </dl>
 
+        <div className="mt-4 space-y-4">
+        {/* Recent Entries */}
+        <section aria-labelledby="project-entries-title" className="overflow-hidden rounded-[var(--radius-card)] border border-border bg-card">
+          <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2">
+            <h2 id="project-entries-title" className="text-base font-semibold text-foreground">{t("entries.title")}</h2>
+            <Link href={`/entries?projectId=${projectId}`} className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">
+              {t("entries.viewAll")}
+            </Link>
+          </div>
+          {entriesLoading ? (
+            <p className="px-4 py-6 text-sm text-muted-foreground" role="status">{t("entries.loading")}</p>
+          ) : recentEntries.length === 0 ? (
+            <p className="px-4 py-6 text-center text-sm text-muted-foreground">{t("entries.empty")}</p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {recentEntries.map((entry) => (
+                <li key={entry.id} className="flex items-center justify-between gap-4 px-4 py-3">
+                  <div className="min-w-0">
+                    <p dir="auto" className="truncate text-sm font-medium text-foreground">{entry.description}</p>
+                    <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">{formats.date(entry.date)}</p>
+                  </div>
+                  <span className="shrink-0 font-mono text-sm tabular-nums text-foreground">{formatDuration(entry.duration)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <ClientRatesCard clientId={project.clientId} projectId={projectId} readOnly={project.status === "archived"} />
+
         {/* Project Details Card */}
-        <div className="mt-6 rounded-[var(--radius-card)] bg-card border border-border">
+        <div className="rounded-[var(--radius-card)] bg-card border border-border">
           <div className="border-b border-border px-5 py-3.5">
             <h2 className="font-display text-base font-semibold text-foreground">{t("details.title")}</h2>
           </div>
@@ -890,75 +909,12 @@ export default function ProjectDetailsPage() {
             </dl>
           </div>
         </div>
-
-        {/* Tasks moved to the global Kanban board */}
-        <div className="mt-6 rounded-[var(--radius-card)] bg-card border border-border">
-          <div className="border-b border-border px-5 py-3.5">
-            <h2 className="font-display text-lg font-semibold text-foreground">{t("tasks.title")}</h2>
-          </div>
-          <div className="px-6 py-4">
-            <p className="text-sm text-muted-foreground">
-              {t.rich("tasks.movedNotice", {
-                link: (chunks) => (
-                  <Link href="/tasks" className="text-primary hover:underline mx-1">
-                    {chunks}
-                  </Link>
-                ),
-              })}
-            </p>
-          </div>
         </div>
 
-        {/* Recent Entries */}
-        <div className="mt-6 rounded-[var(--radius-card)] bg-card border border-border">
-          <div className="border-b border-border px-5 py-3.5">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-semibold text-foreground">{t("entries.title")}</h2>
-              <div className="flex gap-3">
-                <Link
-                  href={`/entries?projectId=${projectId}`}
-                  className="text-sm text-muted-foreground hover:text-foreground"
-                >
-                  {t("entries.viewAll")}
-                </Link>
-              </div>
-            </div>
-          </div>
-          <div className="px-6 py-4">
-            {entriesLoading ? (
-              <p className="text-sm text-muted-foreground">{t("entries.loading")}</p>
-            ) : recentEntries.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{t("entries.empty")}</p>
-            ) : (
-              <ul className="divide-y divide-border">
-                {recentEntries.map((entry) => (
-                  <li key={entry.id} className="py-3 flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-medium text-foreground">{entry.description}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {formats.date(entry.date)}
-                      </p>
-                    </div>
-                    <span className="font-mono text-sm tabular-nums text-foreground">
-                      {formatDuration(entry.duration)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
-
-        {/* Actions — kept at the bottom, away from accidental clicks */}
+        {/* Rare and destructive actions — at the bottom, away from accidental clicks */}
         <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-border pt-5">
           {project.status !== "archived" ? (
             <>
-              <Button
-                onClick={() => setShowEditForm(!showEditForm)}
-                variant="outline"
-              >
-                {t("actions.edit")}
-              </Button>
               <Button
                 onClick={handleDuplicate}
                 disabled={duplicating}

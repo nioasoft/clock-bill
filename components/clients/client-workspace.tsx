@@ -3,7 +3,9 @@
 import { useLocale, useTranslations } from "next-intl";
 import { ArrowUpLeft, BriefcaseBusiness, CalendarClock, Mail, Pencil, Phone, Plus, ReceiptText, TimerReset } from "lucide-react";
 import { Link } from "@/src/i18n/navigation";
+import { ClientRatesCard } from "@/components/rates/client-rates-card";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { useRates } from "@/hooks/use-rates";
 import { CURRENCY_SYMBOLS, formatCurrency } from "@/lib/currency";
 import type { ClientRate } from "@/lib/schemas/rates";
 import { isPaymentTerms } from "@/lib/payment-terms";
@@ -91,6 +93,7 @@ export function ClientWorkspace({
   const tRounding = useTranslations("Rounding");
   const tTerms = useTranslations("PaymentTerms");
   const locale = useLocale();
+  const { data: allRates } = useRates();
   const dateLocale = locale === "en" ? "en-US" : "he-IL";
 
   return (
@@ -156,7 +159,7 @@ export function ClientWorkspace({
       <div id={`client-panel-${activeTab}`} role="tabpanel" aria-labelledby={`client-tab-${activeTab}`} className="py-6">
         {activeTab === "overview" && renderOverview({ client, data, loading: dataLoading, error: dataError })}
         {activeTab === "projects" && renderProjects({ client, data, loading: dataLoading, error: dataError })}
-        {activeTab === "billing" && renderBilling({ client, projects: data?.projects ?? [], onEdit: onEditBilling })}
+        {activeTab === "billing" && renderBilling({ client, onEdit: onEditBilling })}
         {activeTab === "details" && renderDetails({ client, dateLocale, onEdit: onEditDetails, onArchive })}
       </div>
     </div>
@@ -275,11 +278,11 @@ export function ClientWorkspace({
     );
   }
 
-  function renderBilling({ client: billingClient, projects, onEdit }: { client: WorkspaceClient; projects: ClientWorkspaceData["projects"]; onEdit: () => void }) {
-    const hourly = (billingClient.rates ?? []).filter((rate) => rate.kind === "hourly");
-    const items = (billingClient.rates ?? []).filter((rate) => rate.kind === "item");
+  function renderBilling({ client: billingClient, onEdit }: { client: WorkspaceClient; onEdit: () => void }) {
+    const rates = (allRates ?? []).filter((rate) => rate.clientId === billingClient.id);
+    const hourly = rates.filter((rate) => rate.kind === "hourly");
     const generalDefault = hourly.find((rate) => rate.isDefault && !rate.projectId) ?? hourly.find((rate) => !rate.projectId);
-    const scoped = (billingClient.rates ?? []).filter((rate) => rate.projectId);
+    const scoped = rates.filter((rate) => rate.projectId);
     const symbol = CURRENCY_SYMBOLS[billingClient.currency] || billingClient.currency;
     return (
       <div className="grid gap-8 lg:grid-cols-[14rem_minmax(0,1fr)]">
@@ -289,6 +292,7 @@ export function ClientWorkspace({
           {billingClient.isActive && <Button className="mt-4" onClick={onEdit}>{t("billing.edit")}</Button>}
         </aside>
         <div className="space-y-8">
+          <ClientRatesCard clientId={billingClient.id} readOnly={!billingClient.isActive} />
           <section aria-labelledby="rate-hierarchy-title">
             <h3 id="rate-hierarchy-title" className="text-sm font-semibold text-foreground">{t("billing.hierarchyTitle")}</h3>
             <ol className="mt-3 grid overflow-hidden rounded-[var(--radius-card)] border border-border sm:grid-cols-3">
@@ -297,28 +301,6 @@ export function ClientWorkspace({
               <HierarchyStep number="3" label={t("billing.projectOverride")} value={t("billing.overrideCount", { count: scoped.length })} active={scoped.length > 0} />
             </ol>
             <p className="mt-3 text-sm text-muted-foreground">{t("billing.hierarchyHint")}</p>
-          </section>
-
-          <section aria-labelledby="rates-title" className="border-t border-border pt-6">
-            <h3 id="rates-title" className="font-display text-lg font-semibold text-foreground">{tClients("ratesAndItems")}</h3>
-            {hourly.length === 0 && items.length === 0 ? (
-              <p className="mt-3 text-sm text-muted-foreground">{tClients("noRatesDefined", { action: t("billing.edit") })}</p>
-            ) : (
-              <div className="mt-4 overflow-hidden rounded-[var(--radius-card)] border border-border">
-                <div className="hidden grid-cols-[minmax(10rem,1fr)_8rem_minmax(10rem,1fr)] gap-4 border-b border-border bg-surface px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground sm:grid">
-                  <span>{t("billing.rateName")}</span><span>{t("billing.price")}</span><span>{t("billing.appliesTo")}</span>
-                </div>
-                <ul className="divide-y divide-border">
-                  {[...hourly, ...items].map((rate) => (
-                    <li key={rate.id} className="grid gap-2 px-4 py-3 sm:grid-cols-[minmax(10rem,1fr)_8rem_minmax(10rem,1fr)] sm:items-center sm:gap-4">
-                      <span className="font-medium text-foreground">{rate.name}</span>
-                      <span className="font-mono text-sm tabular-nums text-foreground"><bdi>{formatCurrency(rate.rate, billingClient.currency, locale)}</bdi>{rate.kind === "hourly" ? tClients("perHourSuffix") : rate.unit ? ` / ${rate.unit}` : tClients("perUnitSuffix")}</span>
-                      <span className="text-sm text-muted-foreground">{rate.projectId ? projects.find((project) => project.id === rate.projectId)?.name ?? tClients("rateScopeAria") : tClients("rateScopeAll")}{rate.isDefault ? ` · ${tClients("defaultBadge")}` : ""}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
           </section>
 
           <section aria-labelledby="billing-rules-title" className="border-t border-border pt-6">

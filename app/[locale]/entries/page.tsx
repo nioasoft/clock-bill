@@ -581,8 +581,8 @@ export default function EntriesPage() {
     disabled: showForm,
   });
 
-  // Deep link: /entries?new=item|manual&clientId=… opens the form in that mode
-  // and, when possible, preselects the client's first active project.
+  // Deep link: /entries?new=item|manual&projectId=… or &clientId=… opens the form
+  // in that mode with that project, or the client's first active one, selected.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const mode = params.get("new");
@@ -594,12 +594,14 @@ export default function EntriesPage() {
       window.history.replaceState({}, "", window.location.pathname);
       return;
     }
-    if (mode && requestedClientId && projectsLoading) return;
+    if (mode && (requestedClientId || requestedProjectId) && projectsLoading) return;
     if (mode === "item") openManualEntry("item");
     else if (mode === "manual") openManualEntry("hourly");
-    if (mode && requestedClientId) {
-      const preferredProject = projects.find((project) => project.clientId === requestedClientId);
-      setFormClientId(requestedClientId);
+    if (mode && (requestedClientId || requestedProjectId)) {
+      const preferredProject = projects.find((project) =>
+        requestedProjectId ? project.id === requestedProjectId : project.clientId === requestedClientId
+      );
+      setFormClientId(preferredProject?.clientId ?? requestedClientId ?? "");
       if (preferredProject) {
         setFormData((current) => ({ ...current, projectId: preferredProject.id, taskId: "", rateId: "" }));
       }
@@ -1374,8 +1376,8 @@ export default function EntriesPage() {
             </div>
           ) : (
             <>
-              {/* Desktop Table View */}
-              <div className="hidden md:block overflow-x-auto">
+              {/* Table, once the window has room for all its columns beside the sidebar */}
+              <div className="hidden overflow-x-auto xl:block">
                 <table className="min-w-full divide-y divide-border">
                   <thead className="bg-surface">
                     <tr>
@@ -1509,7 +1511,7 @@ export default function EntriesPage() {
             </div>
 
             {/* Mobile Card View */}
-            <div className="space-y-2 md:hidden">
+            <div className="space-y-2 xl:hidden">
               {entries.map((entry) => (
                 <div
                   key={entry.id}

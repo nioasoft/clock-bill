@@ -3,13 +3,12 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { useRouter } from "@/src/i18n/navigation";
 import { Link } from "@/src/i18n/navigation";
 import { AppLayout } from "@/components/app-layout";
 import { PageContainer } from "@/components/page-container";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
-import { FolderOpen } from "lucide-react";
+import { ChevronLeft, FolderOpen } from "lucide-react";
 import { validateRequired, validateDateRange } from "@/lib/validation";
 import { useValidationMessage } from "@/lib/validation-messages";
 import { messageForError } from "@/lib/api-error";
@@ -18,7 +17,9 @@ import { ROUNDING_MODES, type RoundingMode } from "@/lib/rounding";
 import { useTranslations } from "next-intl";
 import { SimpleSelect } from "@/components/ui/simple-select";
 import { useClients, projectsQueryKey } from "@/hooks/use-clients";
+import { ProjectStatusBadge } from "@/components/projects/status-badge";
 import { Button } from "@/components/ui/button";
+import { Tabs } from "@/components/ui/tabs";
 import { LoadError } from "@/components/load-error";
 import { useUserFormats } from "@/hooks/use-user-formats";
 import { showErrorToast } from "@/lib/toast";
@@ -59,7 +60,6 @@ function ProjectsPageContent() {
   const tRounding = useTranslations("Rounding");
   const formats = useUserFormats();
   const resolveValidation = useValidationMessage();
-  const router = useRouter();
   const searchParams = useSearchParams();
   // Shared clients list (cache-deduped); only active clients in the picker.
   const { data: allClients = [] } = useClients<Client>();
@@ -243,23 +243,7 @@ function ProjectsPageContent() {
     }
   };
 
-  const getStatusLabel = (status: string) => {
-    switch (status) {
-      case "active":
-        return t("status.active");
-      case "completed":
-        return t("status.completed");
-      case "paused":
-        return t("status.paused");
-      case "archived":
-        return t("status.archived");
-      default:
-        return status;
-    }
-  };
-
-  const handleRestore = async (projectId: string, e: React.MouseEvent) => {
-    e.stopPropagation(); // Prevent navigating to project details
+  const handleRestore = async (projectId: string) => {
 
     try {
       const response = await fetch(`/api/projects/${projectId}`, {
@@ -291,7 +275,7 @@ function ProjectsPageContent() {
   return (
     <AppLayout>
       <PageContainer>
-        <PageHeader title={t("pageTitle")}>
+        <PageHeader title={t("pageTitle")} inlineAction>
           {statusFilter === "active" && (
             <Button
               onClick={() => setShowForm(!showForm)}
@@ -301,33 +285,15 @@ function ProjectsPageContent() {
           )}
         </PageHeader>
 
-        {/* Status Filter Tabs */}
-        <div className="flex gap-2 mb-6">
-          <Button
-            onClick={() => setStatusFilter("active")}
-            variant="ghost"
-            aria-pressed={statusFilter === "active"}
-            className={`rounded-full px-5 ${
-              statusFilter === "active"
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:bg-muted"
-            }`}
-          >
-            {t("filter.active")}
-          </Button>
-          <Button
-            onClick={() => setStatusFilter("archived")}
-            variant="ghost"
-            aria-pressed={statusFilter === "archived"}
-            className={`rounded-full px-5 ${
-              statusFilter === "archived"
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:bg-muted"
-            }`}
-          >
-            {t("filter.archived")}
-          </Button>
-        </div>
+        <Tabs
+          className="mb-4"
+          active={statusFilter}
+          onChange={(key) => setStatusFilter(key as "active" | "archived")}
+          tabs={[
+            { key: "active", label: t("filter.active") },
+            { key: "archived", label: t("filter.archived") },
+          ]}
+        />
         {/* Add Project Form */}
         {showForm && (
           <div className="mb-8 mx-auto max-w-2xl rounded-[var(--radius-card)] border border-border bg-card p-6 motion-safe:animate-scale-in">
@@ -607,7 +573,7 @@ function ProjectsPageContent() {
         )}
 
         {/* Projects List */}
-        <div className="rounded-[var(--radius-card)] bg-card shadow">
+        <div className="overflow-hidden rounded-[var(--radius-card)] border border-border bg-card">
           {projectsLoading ? (
           <div className="p-8 text-center text-muted-foreground" role="status" aria-live="polite">{t("loading")}</div>
           ) : projectsError ? (
@@ -627,156 +593,35 @@ function ProjectsPageContent() {
               onAction={statusFilter === "archived" ? undefined : () => setShowForm(true)}
             />
           ) : (
-            <>
-            <div className="hidden md:block overflow-x-auto">
-              <table className="min-w-full divide-y divide-border">
-                <thead className="bg-surface">
-                  <tr>
-                    <th className="px-6 py-3 text-start text-xs uppercase tracking-wider font-semibold text-foreground">
-                      {t("table.name")}
-                    </th>
-                    <th className="px-6 py-3 text-start text-xs uppercase tracking-wider font-semibold text-foreground">
-                      {t("table.client")}
-                    </th>
-                    <th className="px-6 py-3 text-start text-xs uppercase tracking-wider font-semibold text-foreground">
-                      {t("table.status")}
-                    </th>
-                    <th className="px-6 py-3 text-start text-xs uppercase tracking-wider font-semibold text-foreground">
-                      {t("table.dates")}
-                    </th>
-                    {statusFilter === "archived" && (
-                      <th className="px-6 py-3 text-start text-xs uppercase tracking-wider font-semibold text-foreground">
-                        {t("table.actions")}
-                      </th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border bg-card">
-                  {projects.map((project) => (
-                    <tr
-                      key={project.id}
-                      className="even:bg-surface/50 hover:bg-surface"
-                    >
-                      <td
-                        className="whitespace-nowrap px-6 py-4 cursor-pointer"
-                        onClick={() => router.push(`/projects/${project.id}`)}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') router.push(`/projects/${project.id}`); }}
-                      >
-                        <div className="text-sm font-medium text-primary hover:text-primary/90">{project.name}</div>
-                      </td>
-                      <td
-                        className="whitespace-nowrap px-6 py-4 cursor-pointer"
-                        onClick={() => router.push(`/projects/${project.id}`)}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') router.push(`/projects/${project.id}`); }}
-                      >
-                        <div className="text-sm text-foreground">{project.clientName}</div>
-                      </td>
-                      <td
-                        className="whitespace-nowrap px-6 py-4 cursor-pointer"
-                        onClick={() => router.push(`/projects/${project.id}`)}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') router.push(`/projects/${project.id}`); }}
-                      >
-                        {project.status === "active" ? (
-                          <span className="inline-flex rounded-full bg-success/10 text-success px-3 py-0.5 text-xs font-semibold">
-                            {getStatusLabel(project.status)}
-                          </span>
-                        ) : project.status === "completed" ? (
-                          <span className="inline-flex rounded-full bg-secondary/10 text-secondary px-3 py-0.5 text-xs font-semibold">
-                            {getStatusLabel(project.status)}
-                          </span>
-                        ) : project.status === "paused" ? (
-                          <span className="inline-flex rounded-full bg-amber-500/10 text-amber-700 px-3 py-0.5 text-xs font-semibold">
-                            {getStatusLabel(project.status)}
-                          </span>
-                        ) : (
-                          <span className="inline-flex rounded-full bg-muted text-muted-foreground px-3 py-0.5 text-xs font-semibold">
-                            {getStatusLabel(project.status)}
-                          </span>
-                        )}
-                      </td>
-                      <td
-                        className="px-6 py-4 cursor-pointer"
-                        onClick={() => router.push(`/projects/${project.id}`)}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') router.push(`/projects/${project.id}`); }}
-                      >
-                        <bdi className="text-sm text-muted-foreground">
-                          {project.startDate ? formats.date(project.startDate) : "-"}
-                          {" - "}
-                          {project.endDate ? formats.date(project.endDate) : t("noEndDate")}
-                        </bdi>
-                      </td>
-                      {statusFilter === "archived" && (
-                        <td className="whitespace-nowrap px-6 py-4">
-                          <Button
-                            onClick={(e) => handleRestore(project.id, e)}
-                            variant="ghost"
-                            size="sm"
-                            className="text-success hover:text-success"
-                          >
-                            {t("restore")}
-                          </Button>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="md:hidden divide-y divide-border">
+            <ul className="divide-y divide-border">
               {projects.map((project) => (
-                <div
-                  key={project.id}
-                  className="cursor-pointer p-4"
-                  onClick={() => router.push(`/projects/${project.id}`)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") router.push(`/projects/${project.id}`); }}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="text-sm font-semibold text-primary">{project.name}</div>
-                    {project.status === "active" ? (
-                      <span className="inline-flex shrink-0 rounded-full bg-success/10 px-2.5 py-0.5 text-xs font-semibold text-success">{getStatusLabel(project.status)}</span>
-                    ) : project.status === "completed" ? (
-                      <span className="inline-flex shrink-0 rounded-full bg-secondary/10 px-2.5 py-0.5 text-xs font-semibold text-secondary">{getStatusLabel(project.status)}</span>
-                    ) : project.status === "paused" ? (
-                      <span className="inline-flex shrink-0 rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-semibold text-amber-700">{getStatusLabel(project.status)}</span>
-                    ) : (
-                      <span className="inline-flex shrink-0 rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">{getStatusLabel(project.status)}</span>
+                <li key={project.id} className="flex items-center gap-2 transition-colors hover:bg-card-elevated">
+                  <Link
+                    href={`/projects/${project.id}`}
+                    className="flex min-h-16 min-w-0 flex-1 items-center gap-4 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span dir="auto" className="block truncate font-semibold text-foreground">{project.name}</span>
+                      <span dir="auto" className="mt-0.5 block truncate text-sm text-muted-foreground">{project.clientName}</span>
+                    </span>
+                    {(project.startDate || project.endDate) && (
+                      <bdi className="hidden shrink-0 text-sm tabular-nums text-muted-foreground sm:block">
+                        {project.startDate ? formats.date(project.startDate) : "-"}
+                        {" - "}
+                        {project.endDate ? formats.date(project.endDate) : t("noEndDate")}
+                      </bdi>
                     )}
-                  </div>
-
-                  <div className="mt-1 text-sm text-muted-foreground">{project.clientName}</div>
-
-                  <bdi className="mt-1 block text-xs text-muted-foreground">
-                    {project.startDate ? formats.date(project.startDate) : "-"}
-                    {" - "}
-                    {project.endDate ? formats.date(project.endDate) : t("noEndDate")}
-                  </bdi>
-
+                    <ProjectStatusBadge status={project.status} />
+                    <ChevronLeft className="h-4 w-4 shrink-0 text-muted-foreground ltr:rotate-180" aria-hidden="true" />
+                  </Link>
                   {statusFilter === "archived" && (
-                    <div className="mt-3">
-                      <Button
-                        onClick={(e) => handleRestore(project.id, e)}
-                        variant="outline"
-                        className="text-success"
-                      >
-                        {t("restore")}
-                      </Button>
-                    </div>
+                    <Button onClick={() => void handleRestore(project.id)} variant="ghost" size="sm" className="me-2 text-success hover:text-success">
+                      {t("restore")}
+                    </Button>
                   )}
-                </div>
+                </li>
               ))}
-            </div>
-            </>
+            </ul>
           )}
         </div>
       </PageContainer>
