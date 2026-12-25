@@ -581,8 +581,8 @@ export default function EntriesPage() {
     disabled: showForm,
   });
 
-  // Deep link: /entries?new=item|manual&clientId=… opens the form in that mode
-  // and, when possible, preselects the client's first active project.
+  // Deep link: /entries?new=item|manual&projectId=… or &clientId=… opens the form
+  // in that mode with that project, or the client's first active one, selected.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const mode = params.get("new");
@@ -594,12 +594,14 @@ export default function EntriesPage() {
       window.history.replaceState({}, "", window.location.pathname);
       return;
     }
-    if (mode && requestedClientId && projectsLoading) return;
+    if (mode && (requestedClientId || requestedProjectId) && projectsLoading) return;
     if (mode === "item") openManualEntry("item");
     else if (mode === "manual") openManualEntry("hourly");
-    if (mode && requestedClientId) {
-      const preferredProject = projects.find((project) => project.clientId === requestedClientId);
-      setFormClientId(requestedClientId);
+    if (mode && (requestedClientId || requestedProjectId)) {
+      const preferredProject = projects.find((project) =>
+        requestedProjectId ? project.id === requestedProjectId : project.clientId === requestedClientId
+      );
+      setFormClientId(preferredProject?.clientId ?? requestedClientId ?? "");
       if (preferredProject) {
         setFormData((current) => ({ ...current, projectId: preferredProject.id, taskId: "", rateId: "" }));
       }

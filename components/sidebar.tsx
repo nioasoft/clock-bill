@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "@/src/i18n/navigation";
 import {
   Home,
   Gauge,
+  Tag,
   Users,
   FolderKanban,
   FileText,
@@ -26,7 +27,7 @@ import { BrandMark } from "@/components/brand-mark";
 import { TrialPill } from "@/components/trial-pill";
 import { clearDeviceSession } from "@/lib/push-client";
 
-const iconMap = { Home, Clock: Gauge, Users, FolderKanban, FileText, MessageSquare, Settings, Shield } as const;
+const iconMap = { Home, Clock: Gauge, Users, Tag, FolderKanban, FileText, MessageSquare, Settings, Shield } as const;
 
 interface SidebarProps {
   className?: string;

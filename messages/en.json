@@ -43,7 +43,8 @@
     "collapse": "Collapse",
     "profileFallback": "My Profile",
     "logout": "Log out",
-    "loggingOut": "Logging out..."
+    "loggingOut": "Logging out...",
+    "items": "Items"
   },
   "LocaleSwitcher": {
     "label": "Language",
@@ -646,7 +647,7 @@
       "newProject": "New project",
       "editDetails": "Edit details",
       "editDetailsHint": "Contact details and notes only. Pricing stays in its own workspace.",
-      "editBillingHint": "Edit the billing hierarchy, rates and document rules in one place.",
+      "editBillingHint": "The client's currency, rounding, document rules and retainer.",
       "saved": "Client changes saved",
       "unsaved": "You have unsaved changes",
       "discardPrompt": "Discard the changes made in this form?",
@@ -713,7 +714,7 @@
       "billing": {
         "title": "Pricing & billing",
         "description": "Define the default once, then override only where the work truly differs.",
-        "edit": "Edit pricing",
+        "edit": "Edit billing rules",
         "hierarchyTitle": "Effective rate hierarchy",
         "accountDefault": "Account default",
         "clientDefault": "Client default",
@@ -940,13 +941,6 @@
       "completed": "Completed",
       "archived": "Archived"
     },
-    "table": {
-      "name": "Name",
-      "client": "Client",
-      "status": "Status",
-      "dates": "Dates",
-      "actions": "Actions"
-    },
     "empty": {
       "activeMessage": "No projects yet",
       "archivedMessage": "No archived projects",
@@ -1038,10 +1032,6 @@
       "unlimited": "No limit",
       "notes": "Notes"
     },
-    "tasks": {
-      "title": "Tasks",
-      "movedNotice": "Task management has moved to the central <link>task board</link>."
-    },
     "entries": {
       "title": "Recent entries",
       "viewAll": "View all entries",
@@ -1055,7 +1045,8 @@
       "archive": "Archive",
       "delete": "Delete",
       "restoreProject": "Restore project",
-      "restoring": "Restoring..."
+      "restoring": "Restoring...",
+      "logWork": "+ Log work"
     },
     "errors": {
       "clientRequired": "Please select a client",
@@ -2376,7 +2367,10 @@
     "SEND_REQUIRES_ACTIVE": "A canceled document cannot be shared or sent",
     "PROJECT_HAS_BILLED_ENTRIES": "This project can't be deleted because some of its entries were already billed. You can archive it instead.",
     "REMINDER_NOTHING_OWED": "Nothing is left to pay on this document.",
-    "RETAINER_FEE_REQUIRED": "A retainer client needs a monthly amount greater than 0."
+    "RETAINER_FEE_REQUIRED": "A retainer client needs a monthly amount greater than 0.",
+    "RATE_DUPLICATE": "This client already has an item or rate with that name",
+    "RATE_LIST_FULL": "This client has the maximum number of items and rates",
+    "INVALID_RATE_PROJECT": "The project does not belong to this client"
   },
   "Pwa": {
     "dialogLabel": "Install the app",
@@ -2861,5 +2855,63 @@
     "eom_45": "End of month + 45 days",
     "eom_60": "End of month + 60 days",
     "eom_90": "End of month + 90 days"
+  },
+  "Items": {
+    "pageTitle": "Items and rates",
+    "add": "+ Add",
+    "addFor": "Add an item or rate for {name}",
+    "addTitle": "New item or rate",
+    "addHint": "You can pick it when logging work for the client.",
+    "copyTitle": "Copy to another client",
+    "editTitle": "Edit",
+    "editHint": "The new price applies to work logged from now on. Work already logged with a price keeps it.",
+    "kindLabel": "Type",
+    "kind": {
+      "item": "Item",
+      "hourly": "Hourly rate"
+    },
+    "filter": {
+      "all": "All",
+      "item": "Items",
+      "hourly": "Hourly rates"
+    },
+    "client": "Client",
+    "clientPlaceholder": "Choose a client",
+    "allClients": "All clients",
+    "name": "Name",
+    "itemPlaceholder": "e.g. Letter drafting",
+    "hourlyPlaceholder": "e.g. Consulting",
+    "price": "Price ({currency})",
+    "unit": "Unit",
+    "unitPlaceholder": "meeting, document, day",
+    "unitFallback": "unit",
+    "perHour": "per hour",
+    "perUnit": "per {unit}",
+    "scope": "Applies to",
+    "allProjects": "All projects",
+    "defaultLabel": "The client's default rate",
+    "defaultBadge": "Default",
+    "save": "Save",
+    "saveAndAdd": "Save and add another",
+    "saving": "Saving...",
+    "saved": "{name} saved",
+    "removed": "{name} deleted",
+    "delete": "Delete",
+    "deleteConfirm": "Delete {name}? Work already logged with a price will not change.",
+    "cancel": "Cancel",
+    "edit": "Edit",
+    "copy": "Copy to another client",
+    "copyNamed": "Copy {name} to another client",
+    "search": "Search by name, client or project",
+    "loading": "Loading items and rates",
+    "loadError": "Items and rates could not be loaded.",
+    "saveError": "Saving failed. Try again.",
+    "noResults": "No items or rates match the filter.",
+    "emptyTitle": "No items or rates yet",
+    "emptyDescription": "Add a fixed price for an item or an hourly rate, and pick it whenever you log work.",
+    "clientEmpty": "No items or rates for this client yet.",
+    "clientRequired": "Choose a client",
+    "nameRequired": "Enter a name",
+    "priceRequired": "Enter a price"
   }
 }

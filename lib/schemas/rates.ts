@@ -45,6 +45,30 @@ export const addClientItemSchema = z.object({
   unit: z.string().trim().max(30, "שם היחידה ארוך מדי").nullish(),
 });
 
+/** One rate edited on its own (PATCH /api/rates/[id]). The kind never changes. */
+export const rateFieldsSchema = z.object({
+  name: z.string({ message: "נא להזין שם" }).trim().min(1, "נא להזין שם").max(100, "השם ארוך מדי"),
+  rate: z.number({ message: "נא להזין מחיר" }).min(0, "המחיר לא יכול להיות שלילי").max(MAX_MONEY, "המחיר גבוה מדי"),
+  isDefault: z.boolean(),
+  unit: z.string().trim().max(30, "שם היחידה ארוך מדי").nullish(),
+  projectId: z.string().trim().max(100).nullish(),
+});
+
+/** One rate added to a client (POST /api/rates). */
+export const newRateSchema = rateFieldsSchema.extend({
+  clientId: z.string({ message: "נא לבחור לקוח" }).trim().min(1, "נא לבחור לקוח").max(100),
+  kind: z.enum(["hourly", "item"]),
+});
+
+/** A rate with whose it is, as listed by GET /api/rates. */
+export interface CatalogRate extends ClientRate {
+  clientId: string;
+  clientName: string;
+  clientActive: boolean;
+  currency: string;
+  projectName: string | null;
+}
+
 /**
  * Pick the hourly rate to preselect from an (already project-filtered) list:
  * a project-scoped hourly wins (the user defined it specifically for this

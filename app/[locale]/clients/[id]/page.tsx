@@ -10,9 +10,7 @@ import { EMPTY_RETAINER, RetainerFields, retainerPayload, retainerToForm } from 
 import { PaymentTermsSelect } from "@/components/payment-terms-select";
 import { isPaymentTerms, type PaymentTerms } from "@/lib/payment-terms";
 import { fieldClass } from "@/lib/form-styles";
-import { ClientRatesEditor } from "@/components/client-rates-editor";
-import { cleanClientRates } from "@/lib/schemas/rates";
-import type { ClientRate, ClientRateInput } from "@/lib/schemas/rates";
+import type { ClientRate } from "@/lib/schemas/rates";
 import { ROUNDING_MODES, type RoundingMode } from "@/lib/rounding";
 import { messageForError } from "@/lib/api-error";
 import { useTranslations } from "next-intl";
@@ -23,6 +21,7 @@ import { showSuccessToast } from "@/lib/toast";
 import { currencySelectOptions } from "@/lib/currencies-list";
 import { useQueryClient } from "@tanstack/react-query";
 import { clientsQueryKey } from "@/hooks/use-clients";
+import { ratesQueryKey } from "@/hooks/use-rates";
 import {
   ClientWorkspace,
   type ClientWorkspaceData,
@@ -66,15 +65,6 @@ function clientToFormData(client: Client) {
     billingRounding: (client.billingRounding ?? "") as "" | RoundingMode,
     ...retainerToForm(client),
     notes: client.notes || "",
-    rates: (client.rates ?? []).map((r) => ({
-      id: r.id,
-      kind: r.kind,
-      name: r.name,
-      rate: r.rate,
-      isDefault: r.isDefault,
-      unit: r.unit ?? null,
-      projectId: r.projectId ?? null,
-    })) as ClientRateInput[],
     documentLanguage: (client.documentLanguage ?? "") as "" | "he" | "en",
     vatMode: (client.vatMode ?? "") as "" | "add" | "exempt",
     settlementBillingDay: client.settlementBillingDay ?? null,
@@ -112,7 +102,6 @@ export default function ClientDetailsPage() {
     billingRounding: "" as "" | RoundingMode,
     ...EMPTY_RETAINER,
     notes: "",
-    rates: [] as ClientRateInput[],
     documentLanguage: "" as "" | "he" | "en",
     vatMode: "" as "" | "add" | "exempt",
     settlementBillingDay: null as number | null,
@@ -121,21 +110,18 @@ export default function ClientDetailsPage() {
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
-  const [clientProjects, setClientProjects] = useState<{id: string; name: string; status: string}[]>([]);
   const [workspaceData, setWorkspaceData] = useState<ClientWorkspaceData | null>(null);
   const [workspaceLoading, setWorkspaceLoading] = useState(true);
   const [workspaceError, setWorkspaceError] = useState(false);
   const editFormRef = useRef<HTMLDivElement>(null);
-  const ratesEditorRef = useRef<HTMLDivElement>(null);
-  // When the edit form is opened via "ערוך תעריפים", land on the rates editor
-  // rather than the top of the form.
-  const [focusRatesOnOpen, setFocusRatesOnOpen] = useState(false);
+  // The same form edits either the billing rules or the contact details.
+  const [billingForm, setBillingForm] = useState(false);
   const isDirty = client
     ? JSON.stringify(formData) !== JSON.stringify(clientToFormData(client))
     : false;
 
-  const openEditForm = (focusRates = false) => {
-    setFocusRatesOnOpen(focusRates);
+  const openEditForm = (billing = false) => {
+    setBillingForm(billing);
     setShowDiscardConfirm(false);
     setShowEditForm(true);
   };
@@ -147,14 +133,12 @@ export default function ClientDetailsPage() {
     if (client) setFormData(clientToFormData(client));
   };
 
-  // The edit form renders inline near the top of the page. The "ערוך תעריפים"
-  // trigger lives far down in the rates section, so without this the form
-  // opens off-screen and feels like nothing happened — scroll it into view.
+  // The edit form renders inline near the top of the page, so bring it into view
+  // when it was opened from further down.
   useEffect(() => {
     if (!showEditForm) return;
-    const target = focusRatesOnOpen ? ratesEditorRef.current : editFormRef.current;
-    target?.scrollIntoView({ behavior: "smooth", block: focusRatesOnOpen ? "center" : "start" });
-  }, [showEditForm, focusRatesOnOpen]);
+    editFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [showEditForm, billingForm]);
 
   useEffect(() => {
     if (!showEditForm || !isDirty) return;
@@ -198,13 +182,6 @@ export default function ClientDetailsPage() {
         const data = await response.json();
         if (data.success) {
           setWorkspaceData(data.workspace);
-          setClientProjects(
-            (data.workspace.projects ?? []).map((project: { id: string; name: string; status: string }) => ({
-              id: project.id,
-              name: project.name,
-              status: project.status,
-            }))
-          );
         } else {
           setWorkspaceError(true);
         }
@@ -222,13 +199,6 @@ export default function ClientDetailsPage() {
     e.preventDefault();
     setFormError("");
 
-    // Rows with a price but no name are likely mistakes — block submit.
-    if (formData.rates.some((r) => r.name.trim() === "" && r.rate > 0)) {
-      setFormError(t("errorRateNameRequired"));
-      return;
-    }
-
-    const cleanedRates = cleanClientRates(formData.rates);
     setSubmitting(true);
 
     try {
@@ -247,7 +217,6 @@ export default function ClientDetailsPage() {
           billingRounding: formData.billingRounding === "" ? null : formData.billingRounding,
           ...retainerPayload(formData),
           notes: formData.notes || undefined,
-          rates: cleanedRates,
           documentLanguage: formData.documentLanguage === "" ? null : formData.documentLanguage,
           vatMode: formData.vatMode === "" ? null : formData.vatMode,
           settlementBillingDay: formData.settlementBillingDay,
@@ -262,6 +231,7 @@ export default function ClientDetailsPage() {
         setFormData(clientToFormData(data.client));
         // Pickers elsewhere read the client's name and currency from the cache.
         void queryClient.invalidateQueries({ queryKey: clientsQueryKey });
+        void queryClient.invalidateQueries({ queryKey: ratesQueryKey });
         setShowEditForm(false);
         showSuccessToast(t("workspace.saved"));
       } else {
@@ -350,10 +320,10 @@ export default function ClientDetailsPage() {
           <div ref={editFormRef} className="mb-6 rounded-[var(--radius-card)] border border-border bg-card p-5 scroll-mt-20 sm:p-6">
             <div className="mb-6 border-b border-border pb-4">
               <h2 className="font-display text-xl font-semibold text-foreground">
-                {focusRatesOnOpen ? t("workspace.billing.edit") : t("workspace.editDetails")}
+                {billingForm ? t("workspace.billing.edit") : t("workspace.editDetails")}
               </h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                {focusRatesOnOpen ? t("workspace.editBillingHint") : t("workspace.editDetailsHint")}
+                {billingForm ? t("workspace.editBillingHint") : t("workspace.editDetailsHint")}
               </p>
             </div>
             <form onSubmit={handleEdit} className="space-y-4">
@@ -363,7 +333,7 @@ export default function ClientDetailsPage() {
                 </div>
               )}
 
-              {!focusRatesOnOpen && (
+              {!billingForm && (
               <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
                 <div>
                   <label htmlFor="name" className="mb-1.5 block text-sm font-medium text-foreground">
@@ -451,8 +421,8 @@ export default function ClientDetailsPage() {
               </div>
               )}
 
-              {/* Billing — currency, rounding, rates/items, retainer */}
-              {focusRatesOnOpen && (
+              {/* Billing — currency, rounding, document rules, retainer. Rates are edited on their own. */}
+              {billingForm && (
               <div className="space-y-6">
                 <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
                   <div>
@@ -578,17 +548,6 @@ export default function ClientDetailsPage() {
                   </div>
                 </div>
 
-                <div ref={ratesEditorRef} className="space-y-1.5 scroll-mt-20">
-                  <span className="text-sm font-medium text-foreground">{t("ratesAndItems")}</span>
-                  <ClientRatesEditor
-                    rates={formData.rates}
-                    currency={formData.currency}
-                    onChange={(rates) => setFormData((prev) => ({ ...prev, rates }))}
-                    projects={clientProjects}
-                    disabled={submitting}
-                  />
-                </div>
-
                 <RetainerFields
                   value={formData}
                   currency={formData.currency}
@@ -599,7 +558,7 @@ export default function ClientDetailsPage() {
               </div>
               )}
 
-              {!focusRatesOnOpen && (
+              {!billingForm && (
               <div>
                 <label htmlFor="notes" className="mb-1.5 block text-sm font-medium text-foreground">
                   {t("notesSection")}

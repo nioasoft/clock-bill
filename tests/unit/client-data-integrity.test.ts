@@ -24,9 +24,12 @@ function run(): void {
     "Client creation and list responses must persist and expose the settlement billing day"
   );
   assert(
-    clientsPage.includes("projectId: r.projectId ?? null") &&
-      clientPage.includes("projectId: r.projectId ?? null"),
-    "Both client edit mappers must preserve project-scoped rates"
+    clientsPage.includes("projectId: r.projectId ?? null"),
+    "The client list's edit mapper must preserve project-scoped rates"
+  );
+  assert(
+    !/\brates:/.test(clientPage.slice(clientPage.indexOf("method: \"PUT\""))),
+    "The client page must not send rates: they are edited one by one, and a stale list would undo that"
   );
   assert(
     clientsPage.includes("ratesLoading") && clientsPage.includes("ratesLoadError"),

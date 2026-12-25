@@ -43,7 +43,8 @@
     "collapse": "כווץ",
     "profileFallback": "הפרופיל שלי",
     "logout": "התנתק",
-    "loggingOut": "מתנתק..."
+    "loggingOut": "מתנתק...",
+    "items": "פריטים"
   },
   "LocaleSwitcher": {
     "label": "שפה",
@@ -646,7 +647,7 @@
       "newProject": "פרויקט חדש",
       "editDetails": "עריכת פרטים",
       "editDetailsHint": "כאן עורכים רק פרטי קשר והערות. התמחור נשאר באזור נפרד.",
-      "editBillingHint": "עורכים במקום אחד את היררכיית החיוב, התעריפים וכללי המסמך.",
+      "editBillingHint": "המטבע, העיגול, כללי המסמך והריטיינר של הלקוח.",
       "saved": "השינויים בלקוח נשמרו",
       "unsaved": "יש שינויים שעדיין לא נשמרו",
       "discardPrompt": "לבטל את השינויים שנעשו בטופס?",
@@ -713,7 +714,7 @@
       "billing": {
         "title": "תמחור וחיוב",
         "description": "מגדירים ברירת מחדל פעם אחת, ודורסים אותה רק כשהעבודה באמת שונה.",
-        "edit": "עריכת תמחור",
+        "edit": "עריכת כללי חיוב",
         "hierarchyTitle": "היררכיית התעריף בפועל",
         "accountDefault": "ברירת מחדל בחשבון",
         "clientDefault": "ברירת מחדל ללקוח",
@@ -940,13 +941,6 @@
       "completed": "הושלם",
       "archived": "בארכיון"
     },
-    "table": {
-      "name": "שם",
-      "client": "לקוח",
-      "status": "סטטוס",
-      "dates": "תאריכים",
-      "actions": "פעולות"
-    },
     "empty": {
       "activeMessage": "אין פרויקטים עדיין",
       "archivedMessage": "אין פרויקטים בארכיון",
@@ -1038,10 +1032,6 @@
       "unlimited": "ללא הגבלה",
       "notes": "הערות"
     },
-    "tasks": {
-      "title": "משימות",
-      "movedNotice": "ניהול המשימות עבר ל<link>לוח המשימות</link>המרכזי."
-    },
     "entries": {
       "title": "רשומות אחרונות",
       "viewAll": "צפה בכל הרשומות",
@@ -1055,7 +1045,8 @@
       "archive": "ארכב",
       "delete": "מחק",
       "restoreProject": "שחזר פרויקט",
-      "restoring": "משחזר..."
+      "restoring": "משחזר...",
+      "logWork": "+ רישום עבודה"
     },
     "errors": {
       "clientRequired": "נא לבחור לקוח",
@@ -2376,7 +2367,10 @@
     "SEND_REQUIRES_ACTIVE": "לא ניתן לשתף או לשלוח תעודה מבוטלת",
     "PROJECT_HAS_BILLED_ENTRIES": "אי אפשר למחוק את הפרויקט: יש בו רשומות שכבר חויבו. אפשר להעביר אותו לארכיון.",
     "REMINDER_NOTHING_OWED": "אין יתרה פתוחה לתשלום במסמך.",
-    "RETAINER_FEE_REQUIRED": "ללקוח בריטיינר יש להזין סכום חודשי גדול מ-0."
+    "RETAINER_FEE_REQUIRED": "ללקוח בריטיינר יש להזין סכום חודשי גדול מ-0.",
+    "RATE_DUPLICATE": "כבר קיים ללקוח הזה פריט או תעריף בשם הזה",
+    "RATE_LIST_FULL": "הגעת למספר המרבי של פריטים ותעריפים ללקוח",
+    "INVALID_RATE_PROJECT": "הפרויקט לא שייך ללקוח הזה"
   },
   "Pwa": {
     "dialogLabel": "התקנת האפליקציה",
@@ -2861,5 +2855,63 @@
     "eom_45": "שוטף + 45",
     "eom_60": "שוטף + 60",
     "eom_90": "שוטף + 90"
+  },
+  "Items": {
+    "pageTitle": "פריטים ותעריפים",
+    "add": "+ הוספה",
+    "addFor": "הוספת פריט או תעריף ל{name}",
+    "addTitle": "פריט או תעריף חדש",
+    "addHint": "יופיע לבחירה כשרושמים עבודה ללקוח.",
+    "copyTitle": "העתקה ללקוח אחר",
+    "editTitle": "עריכה",
+    "editHint": "המחיר החדש חל על עבודה שתירשם מעכשיו. עבודה שכבר נרשמה עם מחיר לא משתנה.",
+    "kindLabel": "סוג",
+    "kind": {
+      "item": "פריט",
+      "hourly": "תעריף שעתי"
+    },
+    "filter": {
+      "all": "הכול",
+      "item": "פריטים",
+      "hourly": "תעריפי שעה"
+    },
+    "client": "לקוח",
+    "clientPlaceholder": "בחר לקוח",
+    "allClients": "כל הלקוחות",
+    "name": "שם",
+    "itemPlaceholder": "למשל: כתיבת מכתב",
+    "hourlyPlaceholder": "למשל: ייעוץ",
+    "price": "מחיר ({currency})",
+    "unit": "יחידה",
+    "unitPlaceholder": "פגישה, מסמך, יום",
+    "unitFallback": "יחידה",
+    "perHour": "לשעה",
+    "perUnit": "ל{unit}",
+    "scope": "חל על",
+    "allProjects": "כל הפרויקטים",
+    "defaultLabel": "תעריף ברירת המחדל של הלקוח",
+    "defaultBadge": "ברירת מחדל",
+    "save": "שמירה",
+    "saveAndAdd": "שמירה והוספת עוד",
+    "saving": "שומר...",
+    "saved": "{name} נשמר",
+    "removed": "{name} נמחק",
+    "delete": "מחיקה",
+    "deleteConfirm": "למחוק את {name}? עבודה שכבר נרשמה עם מחיר לא תשתנה.",
+    "cancel": "ביטול",
+    "edit": "עריכה",
+    "copy": "העתקה ללקוח אחר",
+    "copyNamed": "העתקת {name} ללקוח אחר",
+    "search": "חיפוש לפי שם, לקוח או פרויקט",
+    "loading": "טוען פריטים ותעריפים",
+    "loadError": "לא הצלחנו לטעון את הפריטים והתעריפים.",
+    "saveError": "השמירה נכשלה. נסה שוב.",
+    "noResults": "אין פריטים או תעריפים שמתאימים לסינון.",
+    "emptyTitle": "עוד אין פריטים או תעריפים",
+    "emptyDescription": "הוסף מחיר קבוע לפריט או תעריף לשעה, ותוכל לבחור אותו בכל רישום עבודה.",
+    "clientEmpty": "עוד אין פריטים או תעריפים ללקוח הזה.",
+    "clientRequired": "נא לבחור לקוח",
+    "nameRequired": "נא להזין שם",
+    "priceRequired": "נא להזין מחיר"
   }
 }

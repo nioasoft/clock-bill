@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Link, useRouter } from "@/src/i18n/navigation";
-import { Users, FileText, Settings, LogOut } from "lucide-react";
+import { Users, Tag, FileText, Settings, LogOut } from "lucide-react";
 import { clearDeviceSession } from "@/lib/push-client";
 import {
   Dialog,
@@ -22,6 +22,7 @@ interface MobileAccountMenuProps {
 
 const menuLinks = [
   { href: "/clients", labelKey: "clients", Icon: Users },
+  { href: "/items", labelKey: "items", Icon: Tag },
   { href: "/reports", labelKey: "reports", Icon: FileText },
   { href: "/settings", labelKey: "settings", Icon: Settings },
 ] as const;
