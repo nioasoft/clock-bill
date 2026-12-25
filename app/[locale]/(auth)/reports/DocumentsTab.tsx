@@ -221,7 +221,7 @@ export default function DocumentsTab({
   // ── Success ───────────────────────────────────────────────────────────────
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end">
+      <div className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
         <div className="sm:w-64">
           <Label htmlFor="documents-client-filter">{t("documents.clientFilterLabel")}</Label>
           <SimpleSelect
@@ -243,7 +243,7 @@ export default function DocumentsTab({
           options={FILTER_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))}
         />
         </div>
-        <Button variant="outline" onClick={exportCsv} disabled={visible.length === 0}>
+        <Button variant="outline" onClick={exportCsv} disabled={visible.length === 0} className="col-span-2">
           <Download className="h-4 w-4" aria-hidden="true" />
           {t("documents.exportCsv")}
         </Button>

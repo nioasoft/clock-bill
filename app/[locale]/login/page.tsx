@@ -4,13 +4,13 @@ import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "@/src/i18n/navigation";
 import { Link } from "@/src/i18n/navigation";
-import { Gauge, LogIn } from "lucide-react";
+import { LogIn } from "lucide-react";
 import { validateEmail, validateRequired } from "@/lib/validation";
 import { useValidationMessage } from "@/lib/validation-messages";
 import { authClient } from "@/lib/auth/client";
 import { useAuthErrorMessage } from "@/lib/auth/error-messages";
 import { trackEvent } from "@/lib/analytics";
-import { ClockFaceMarks } from "@/components/ui/thematic-elements";
+import { BrandMark } from "@/components/brand-mark";
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { PublicAccessibilityLink } from "@/components/public-accessibility-link";
@@ -120,9 +120,8 @@ export default function LoginPage() {
         {/* Logo + heading — centered, always visible */}
         <div className="text-center">
           <div className="inline-flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 bg-primary rounded-lg flex items-center justify-center relative">
-              <ClockFaceMarks size={32} color="rgba(168,98,45,0.2)" className="absolute inset-0 m-auto" />
-              <Gauge className="h-6 w-6 text-primary-foreground relative z-10" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary">
+              <BrandMark className="h-6 w-6 text-primary-foreground" />
             </div>
             <span className="text-2xl font-display font-bold text-foreground">{t("common.appName")}</span>
           </div>

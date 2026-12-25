@@ -13,7 +13,7 @@ export function EntriesTotalsRow({ totals }: { totals: EntriesTotals | null }) {
   if (!totals) return null;
   const amounts = Object.entries(totals.amounts).filter(([, amount]) => amount !== 0);
   return (
-    <dl aria-label={t("totalsLabel")} className="mb-3 flex flex-wrap items-baseline gap-x-6 gap-y-2 rounded-[var(--radius-card)] border border-border bg-card px-4 py-3">
+    <dl aria-label={t("totalsLabel")} className="order-last flex w-full flex-wrap items-baseline gap-x-6 gap-y-1 border-t border-border pt-3 sm:order-none sm:w-auto sm:flex-1 sm:border-0 sm:pt-0">
       <div className="flex items-baseline gap-2">
         <dt className="text-xs font-semibold text-muted-foreground">{t("totalHours")}</dt>
         <dd className="font-mono text-base font-bold tabular-nums text-foreground">{formatDuration(totals.minutes, locale)}</dd>

@@ -38,7 +38,7 @@ export function ContinueEntryButton({ entry }: { entry: ContinuableEntry }) {
       aria-label={t("continue")}
       title={t("continue")}
     >
-      <Play className="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" />
+      <Play className="h-4 w-4" aria-hidden="true" />
     </button>
   );
 }

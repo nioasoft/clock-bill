@@ -4,7 +4,7 @@ import { Link } from "@/src/i18n/navigation";
 import { usePathname } from "@/src/i18n/navigation";
 import { useTranslations } from "next-intl";
 import { Home, Clock, Users, FolderKanban, FileText, MessageSquare, Settings, Shield } from "lucide-react";
-import { navItemDefs } from "@/lib/nav-items";
+import { isNavItemActive, navItemDefs } from "@/lib/nav-items";
 
 const iconMap = { Home, Clock, Users, FolderKanban, FileText, MessageSquare, Settings, Shield } as const;
 
@@ -27,11 +27,11 @@ export function MobileBottomNav() {
 
   return (
     <nav
-      className="lg:hidden fixed bottom-0 left-0 right-0 bg-card/95 backdrop-blur-md border-t border-border z-50 shadow-[0_-2px_10px_rgba(0,0,0,0.04)] pb-[env(safe-area-inset-bottom)]"
+      className="lg:hidden fixed bottom-0 left-0 right-0 bg-card/95 backdrop-blur-md border-t border-border z-50 pb-[env(safe-area-inset-bottom)]"
     >
       <div className="flex items-center justify-around h-16 px-2">
         {navItems.map((item) => {
-          const isActive = pathname === item.href;
+          const isActive = isNavItemActive(item.href, pathname);
 
           return (
             <Link

@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/app-layout";
 import { PageContainer } from "@/components/page-container";
 import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
 import { KanbanBoard } from "@/components/tasks/kanban-board";
 import { MobileTaskList } from "@/components/tasks/mobile-task-list";
 import { TaskFormDialog } from "@/components/tasks/task-form-dialog";
@@ -30,13 +31,8 @@ export default function TasksPage() {
   return (
     <AppLayout>
       <PageContainer>
-        <PageHeader title={t("pageTitle")}>
-          <button
-            onClick={() => setCreating(true)}
-            className="min-h-[44px] rounded-[var(--radius-card)] bg-primary px-4 py-2 font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            {t("newTask")}
-          </button>
+        <PageHeader title={t("pageTitle")} inlineAction>
+          <Button onClick={() => setCreating(true)}>{t("newTask")}</Button>
         </PageHeader>
 
         <div className="hidden lg:block">

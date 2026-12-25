@@ -10,7 +10,7 @@ import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SimpleSelect } from "@/components/ui/simple-select";
 import { MonthField } from "@/components/ui/month-field";
-import { Clock, FileUp, Lock, Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { Clock, FileUp, Lock, Pencil, RotateCcw, SlidersHorizontal, Trash2 } from "lucide-react";
 import { showSuccessToast, showErrorToast } from "@/lib/toast";
 import { messageForError } from "@/lib/api-error";
 import { readRecentWorkContext, writeRecentWorkContext } from "@/lib/recent-work-context";
@@ -28,6 +28,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { HourglassSVG } from "@/components/ui/thematic-elements";
 import { DailyReconciliation, type UnloggedTask } from "@/components/daily-reconciliation";
 import { LoadError } from "@/components/load-error";
@@ -715,26 +716,18 @@ export default function EntriesPage() {
     <AppLayout>
       <PageContainer>
         <PageHeader title={t("pageTitle")}>
-          <kbd className="hidden sm:inline-block px-2 py-1 text-xs font-semibold text-muted-foreground bg-muted border border-border rounded">N</kbd>
-          <Link
-            href="/entries/import"
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--radius-card)] border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:border-border-strong hover:bg-card-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          >
-            <FileUp aria-hidden="true" className="h-4 w-4" />
-            {t("importCsv")}
-          </Link>
-          <button
-            onClick={() => openManualEntry("hourly")}
-            className="min-h-11 rounded-[var(--radius)] bg-primary px-4 py-2 text-primary-foreground transition-colors hover:bg-primary/90"
-          >
+          <Button className="flex-1 sm:flex-initial" onClick={() => openManualEntry("hourly")}>
             {t("addTimeEntry")}
-          </button>
-          <button
-            onClick={() => openManualEntry("item")}
-            className="min-h-11 rounded-[var(--radius)] border border-border px-4 py-2 text-foreground transition-colors hover:bg-surface"
-          >
+            <kbd className="hidden rounded border border-primary-foreground/25 px-1.5 font-mono text-xs font-normal lg:inline-block">N</kbd>
+          </Button>
+          <Button className="flex-1 sm:flex-initial" variant="outline" onClick={() => openManualEntry("item")}>
             {t("addBillingItem")}
-          </button>
+          </Button>
+          {/* Icon only on phones, where the two add buttons share the row. */}
+          <Link href="/entries/import" aria-label={t("importCsv")} title={t("importCsv")} className={buttonVariants({ variant: "ghost", className: "px-3" })}>
+            <FileUp aria-hidden="true" className="h-4 w-4" />
+            <span className="hidden sm:inline">{t("importCsv")}</span>
+          </Link>
         </PageHeader>
 
         <DailyReconciliation
@@ -744,10 +737,10 @@ export default function EntriesPage() {
         />
 
         {/* Filters Section */}
-        <div className="mb-6 rounded-[var(--radius-card)] border border-border bg-card p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div className="mb-4 rounded-[var(--radius-card)] border border-border bg-card p-3 sm:px-4">
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
             <div className="flex items-center gap-2">
-              <label htmlFor="filterMonth" className="text-sm font-medium text-foreground">{t("filters.month")}</label>
+              <label htmlFor="filterMonth" className="sr-only">{t("filters.month")}</label>
               <MonthField
                 id="filterMonth"
                 locale={locale}
@@ -761,16 +754,15 @@ export default function EntriesPage() {
                 </span>
               )}
             </div>
-            <button
-              onClick={() => setShowFilters(!showFilters)}
-              className="min-h-[44px] px-4 py-2 text-sm font-medium text-primary hover:bg-primary-light rounded-[var(--radius-card)] transition-colors"
-            >
+            {listStatus === "ready" && entries.length > 0 && <EntriesTotalsRow totals={totals} />}
+            <Button variant="ghost" aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)} className="px-3">
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
               {showFilters ? t("filters.hideAdvanced") : t("filters.advanced")}
-            </button>
+            </Button>
           </div>
 
           {showFilters && (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mt-3 grid grid-cols-2 gap-3 border-t border-border pt-3 lg:grid-cols-4">
               <div>
                 <label htmlFor="filterClient" className="block text-sm font-medium text-foreground mb-1">
                   {t("filters.client")}
@@ -856,7 +848,7 @@ export default function EntriesPage() {
                 />
               </div>
 
-              <div className="sm:col-span-2 lg:col-span-4 flex justify-end">
+              <div className="flex items-end justify-end lg:col-span-3">
                 <button
                   onClick={clearFilters}
                   className="min-h-11 rounded-[var(--radius)] border border-border px-4 py-2 text-sm text-foreground transition-colors hover:bg-muted"
@@ -1361,10 +1353,8 @@ export default function EntriesPage() {
           </DialogContent>
         </Dialog>
 
-        {listStatus === "ready" && entries.length > 0 && <EntriesTotalsRow totals={totals} />}
-
-        {/* Entries List */}
-        <div className="rounded-[var(--radius-card)] bg-card shadow">
+        {/* Entries List — cards of their own on phones, one table card above. */}
+        <div className={entries.length > 0 ? "md:overflow-hidden md:rounded-[var(--radius-card)] md:border md:border-border md:bg-card" : "rounded-[var(--radius-card)] border border-border bg-card"}>
           {listStatus === "loading" ? (
             <div role="status" className="p-8 text-center text-muted-foreground">{t("list.loading")}</div>
           ) : listStatus === "error" ? (
@@ -1389,38 +1379,36 @@ export default function EntriesPage() {
                 <table className="min-w-full divide-y divide-border">
                   <thead className="bg-surface">
                     <tr>
-                      <th className="px-6 py-3 text-start text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <th className="whitespace-nowrap px-4 py-2.5 text-start text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                         {t("table.date")}
                       </th>
-                      <th className="px-6 py-3 text-start text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <th className="whitespace-nowrap px-4 py-2.5 text-start text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                         {t("table.description")}
                       </th>
-                      <th className="px-6 py-3 text-start text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                        {t("table.client")}
+                      <th className="whitespace-nowrap px-4 py-2.5 text-start text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        {t("table.client")} / {t("table.project")}
                       </th>
-                      <th className="px-6 py-3 text-start text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                        {t("table.project")}
-                      </th>
-                      <th className="px-6 py-3 text-start text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <th className="whitespace-nowrap px-4 py-2.5 text-start text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                         {t("table.durationQuantity")}
                       </th>
-                      <th className="px-6 py-3 text-start text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <th className="whitespace-nowrap px-4 py-2.5 text-start text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                         {t("table.amount")}
                       </th>
-                      <th className="px-6 py-3 text-start text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <th className="whitespace-nowrap px-4 py-2.5 text-start text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                         {t("table.actions")}
                       </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border bg-card">
                     {entries.map((entry) => (
-                      <tr key={entry.id} className="hover:bg-surface even:bg-surface/50">
-                        <td className="whitespace-nowrap px-6 py-4">
+                      <tr key={entry.id} className="transition-colors hover:bg-card-elevated">
+                        <td className="whitespace-nowrap px-4 py-3">
                           <div className="text-sm text-foreground">
                             {formats.date(entry.date)}
                           </div>
                         </td>
-                      <td className="px-6 py-4 max-w-sm">
+                      {/* Zero max width + full width: takes whatever the other columns leave. */}
+                      <td className="w-full max-w-0 px-4 py-3">
                         <div className="flex items-center gap-2">
                           {isEntryRunning(entry) && (
                             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-semibold text-success">
@@ -1431,7 +1419,7 @@ export default function EntriesPage() {
                               {t("entry.active")}
                             </span>
                           )}
-                          <span className="truncate text-sm font-medium text-foreground">
+                          <span dir="auto" className="truncate text-sm font-medium text-foreground">
                             {entry.billingKind === "item" && entry.rateLabel ? entry.rateLabel : entry.description}
                           </span>
                           {!entry.isBillable && (
@@ -1461,28 +1449,26 @@ export default function EntriesPage() {
                           if (entry.notes) sub.push(entry.notes);
                           if (entry.billingKind === "item" && entry.itemRef != null) sub.push(t("entry.reference", { ref: entry.itemRef }));
                           return sub.length ? (
-                            <div className="mt-0.5 truncate text-xs text-muted-foreground">{sub.join(" · ")}</div>
+                            <div dir="auto" className="mt-0.5 truncate text-xs text-muted-foreground">{sub.join(" · ")}</div>
                           ) : null;
                         })()}
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4">
-                        <Link href={`/clients/${entry.clientId}`} className="text-sm text-foreground hover:text-primary hover:underline">
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <Link href={`/clients/${entry.clientId}`} dir="auto" className="block max-w-56 truncate text-sm text-foreground hover:text-primary hover:underline">
                           {entry.clientName}
                         </Link>
-                      </td>
-                      <td className="whitespace-nowrap px-6 py-4">
-                        <Link href={`/projects/${entry.projectId}`} className="text-sm text-foreground hover:text-primary hover:underline">
+                        <Link href={`/projects/${entry.projectId}`} dir="auto" className="mt-0.5 block max-w-56 truncate text-xs text-muted-foreground hover:text-primary hover:underline">
                           {entry.projectName}
                         </Link>
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4">
+                      <td className="whitespace-nowrap px-4 py-3">
                         <span className="font-mono text-sm font-semibold tabular-nums text-foreground">
                           {entry.billingKind === "item"
                             ? t("entry.quantity", { quantity: entry.quantity ?? 0 })
                             : formatDuration(entry.duration)}
                         </span>
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4">
+                      <td className="whitespace-nowrap px-4 py-3">
                         <span className="font-mono text-sm font-semibold tabular-nums text-foreground">
                           {formatCurrency(entryAmount(entry), entry.currency || "ILS", locale)}
                         </span>
@@ -1492,7 +1478,7 @@ export default function EntriesPage() {
                           </span>
                         ) : null}
                       </td>
-                      <td className="w-px whitespace-nowrap px-4 py-4 text-start">
+                      <td className="w-px whitespace-nowrap px-4 py-2 text-start">
                         <div className="flex items-center gap-1">
                           <ContinueEntryButton entry={entry} />
                           {entry.writtenOffAt && (
@@ -1523,11 +1509,11 @@ export default function EntriesPage() {
             </div>
 
             {/* Mobile Card View */}
-            <div className="md:hidden space-y-3">
+            <div className="space-y-2 md:hidden">
               {entries.map((entry) => (
                 <div
                   key={entry.id}
-                  className="rounded-[var(--radius-card)] border border-border/70 bg-card-elevated p-3.5 shadow-lg shadow-black/40"
+                  className="rounded-[var(--radius-card)] border border-border bg-card p-3.5"
                 >
                   {/* Top row: date + badges (right) · amount + edit (left) */}
                   <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -1574,7 +1560,7 @@ export default function EntriesPage() {
                       {entry.writtenOffAt && (
                         <button
                           onClick={() => void handleRestoreWriteOff(entry)}
-                          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius)] border border-border text-muted-foreground transition-colors hover:bg-surface hover:text-foreground"
+                          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius)] text-muted-foreground transition-colors hover:bg-surface hover:text-foreground"
                           aria-label={t("entry.restoreWriteOff")}
                           title={t("entry.restoreWriteOff")}
                         >
@@ -1584,7 +1570,7 @@ export default function EntriesPage() {
                       <button
                         onClick={() => handleEdit(entry)}
                         disabled={!!entry.chargeDocumentId}
-                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius)] border border-border text-muted-foreground transition-colors hover:bg-surface hover:text-foreground active:bg-surface/80 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
+                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius)] text-muted-foreground transition-colors hover:bg-surface hover:text-foreground active:bg-surface/80 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
                         aria-label={t("entry.editAria")}
                         title={entry.chargeDocumentId ? t("entry.billedLocked", { number: entry.chargeDocNumber ?? 0 }) : t("entry.editTitle")}
                       >
@@ -1595,9 +1581,9 @@ export default function EntriesPage() {
 
                   {/* Project • client */}
                   <div className="mb-1 flex min-w-0 items-center gap-1.5 text-sm font-semibold text-foreground">
-                    <Link href={`/projects/${entry.projectId}`} className="truncate hover:text-primary hover:underline">{entry.projectName}</Link>
+                    <Link href={`/projects/${entry.projectId}`} dir="auto" className="max-w-[60%] shrink-0 truncate hover:text-primary hover:underline">{entry.projectName}</Link>
                     <span className="shrink-0 text-muted-foreground">•</span>
-                    <Link href={`/clients/${entry.clientId}`} className="truncate text-muted-foreground hover:text-primary hover:underline">{entry.clientName}</Link>
+                    <Link href={`/clients/${entry.clientId}`} dir="auto" className="truncate font-normal text-muted-foreground hover:text-primary hover:underline">{entry.clientName}</Link>
                   </div>
 
                   {/* Item name (item lines) shown prominently */}
@@ -1622,7 +1608,7 @@ export default function EntriesPage() {
 
                   {/* Bottom: duration / quantity + rate / reference */}
                   <div className="mt-1.5 flex items-center gap-2">
-                    <span className="font-mono text-base font-bold tabular-nums text-primary">
+                    <span className="font-mono text-sm font-semibold tabular-nums text-foreground">
                       {entry.billingKind === "item"
                         ? t("entry.quantity", { quantity: entry.quantity ?? 0 })
                         : formatDuration(entry.duration)}

@@ -13,11 +13,11 @@ interface BeforeInstallPromptEvent extends Event {
 const DISMISS_KEY = "monit-pwa-install-dismissed";
 const IOS_DISMISS_KEY = "monit-ios-install-dismissed";
 
-// The banner is a fixed bottom overlay (z-50). On mobile it sits exactly on top
-// of the submit button of the auth forms (a tap on "הרשם" hit the banner and
-// silently did nothing — registration was impossible on mobile). Never show it
-// on auth flow pages; the SW registration below still runs everywhere.
-const SUPPRESSED_ROUTES = ["/login", "/register", "/forgot-password", "/reset-password"];
+// The banner is a fixed bottom overlay (z-50), so on a working screen it covers
+// the button people came for: the submit of the auth forms (sign-up was
+// impossible on phones that way) and the "issue document" bar in billing. Show
+// it only where nothing is anchored to the bottom.
+const BANNER_ROUTES = ["/", "/dashboard"];
 
 // Scroll clearance reserved at the bottom of the page while a banner is shown,
 // so content at max scroll (footer CTAs etc.) can always scroll out from under
@@ -87,9 +87,8 @@ export function PwaProvider() {
     if (isIOS && isSafari && !isStandalone) setIosHintVisible(true);
   }, []);
 
-  // Auth pages: the overlay covers the form's submit button — never render it
-  // there (the install prompt event stays captured for later pages).
-  const suppressed = SUPPRESSED_ROUTES.some((route) => pathname.startsWith(route));
+  // The install prompt event stays captured while the banner is suppressed.
+  const suppressed = !BANNER_ROUTES.includes(pathname);
 
   // While a banner is shown, reserve scroll space at the bottom of the document
   // so nothing interactive can get trapped underneath the fixed overlay at max
@@ -140,14 +139,14 @@ export function PwaProvider() {
   if (!visible && iosHintVisible) {
     return (
       <div
-        className="fixed inset-x-3 z-50 mx-auto max-w-sm rounded-[var(--radius-card)] border border-border bg-card-elevated p-4 shadow-lg"
+        className="fixed inset-x-3 z-50 mx-auto max-w-sm rounded-[var(--radius-card)] border border-border bg-card-elevated p-4"
         style={{ bottom: "calc(env(safe-area-inset-bottom) + 5rem)" }}
         role="dialog"
         aria-label={t("dialogLabel")}
       >
         <button
           onClick={dismissIos}
-          className="absolute top-2 end-2 z-10 flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
+          className="absolute top-0 end-0 z-10 flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
           aria-label={t("close")}
         >
           <X className="h-4 w-4" />
@@ -178,14 +177,14 @@ export function PwaProvider() {
 
   return (
     <div
-      className="fixed inset-x-3 z-50 mx-auto max-w-sm rounded-[var(--radius-card)] border border-border bg-card-elevated p-4 shadow-lg"
+      className="fixed inset-x-3 z-50 mx-auto max-w-sm rounded-[var(--radius-card)] border border-border bg-card-elevated p-4"
       style={{ bottom: "calc(env(safe-area-inset-bottom) + 5rem)" }}
       role="dialog"
       aria-label={t("dialogLabel")}
     >
       <button
         onClick={dismiss}
-        className="absolute top-2 end-2 z-10 flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
+        className="absolute top-0 end-0 z-10 flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
         aria-label={t("close")}
       >
         <X className="h-4 w-4" />

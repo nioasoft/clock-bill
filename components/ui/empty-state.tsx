@@ -79,7 +79,7 @@ const EmptyState = React.forwardRef<HTMLDivElement, EmptyStateProps>(
             {actionHref ? (
               <a
                 href={actionHref}
-                className="inline-flex min-h-11 touch-manipulation items-center justify-center rounded-[var(--radius)] border border-primary/80 bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition-[background-color,border-color] hover:border-primary-active hover:bg-primary-active"
+                className="inline-flex min-h-11 touch-manipulation items-center justify-center rounded-[var(--radius)] border border-primary/80 bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-[background-color,border-color] hover:border-primary-active hover:bg-primary-active"
               >
                 {actionLabel}
               </a>

@@ -3,10 +3,10 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/src/i18n/navigation";
-import { Gauge, CheckCircle2 } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { authClient } from "@/lib/auth/client";
 import { useAuthErrorMessage } from "@/lib/auth/error-messages";
-import { ClockFaceMarks } from "@/components/ui/thematic-elements";
+import { BrandMark } from "@/components/brand-mark";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { PublicAccessibilityLink } from "@/components/public-accessibility-link";
 import { Button } from "@/components/ui/button";
@@ -53,9 +53,8 @@ export default function ForgotPasswordPage() {
         <div className="bg-card rounded-[var(--radius-card)] border border-border p-8">
           <div className="text-center mb-8">
             <div className="inline-flex items-center gap-3 mb-6">
-              <div className="w-12 h-12 bg-accent/10 rounded-xl flex items-center justify-center relative">
-                <ClockFaceMarks size={40} color="rgba(212,160,74,0.4)" className="absolute inset-0 m-auto" />
-                <Gauge className="h-6 w-6 text-accent relative z-10" />
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary">
+                <BrandMark className="h-6 w-6 text-primary-foreground" />
               </div>
               <span className="text-2xl font-display font-bold text-foreground">{t("common.appName")}</span>
             </div>

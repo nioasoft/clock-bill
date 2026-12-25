@@ -7,7 +7,7 @@ import { AppLayout } from "@/components/app-layout";
 import { PageContainer } from "@/components/page-container";
 import { PageHeader } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { EarningsChart } from "@/components/earnings-chart";
 import { ProjectHoursChart } from "@/components/project-hours-chart";
@@ -17,7 +17,7 @@ import { useUserFormats } from "@/hooks/use-user-formats";
 import { LoadError } from "@/components/load-error";
 import { OnboardingModal } from "@/components/onboarding-modal";
 import { useTimer } from "@/contexts/timer-context";
-import { Users, FolderOpen, Clock, StickyNote, SlidersHorizontal } from "lucide-react";
+import { Users, FolderOpen, Clock, StickyNote, SlidersHorizontal, ArrowLeft } from "lucide-react";
 import {
   DEFAULT_DASHBOARD_CONFIG,
   getWidgetMeta,
@@ -28,6 +28,8 @@ import { TrialCard } from "@/components/trial-card";
 import { UpgradeModal } from "@/components/upgrade-modal";
 import { SettlementsDueCard } from "@/components/settlements-due-card";
 import { OpenForCollectionCard } from "@/components/open-for-collection-card";
+import { QuickActionsCard } from "@/components/dashboard/quick-actions-card";
+import { RecentEntriesCard, type RecentEntry } from "@/components/dashboard/recent-entries-card";
 
 // Count-aware grid classes for the stat-card row. Static full strings (not
 // interpolated) so Tailwind v4's JIT can see them. Capped at 5 columns; more
@@ -91,16 +93,6 @@ const REVENUE_CARD_PERIOD: Record<string, "today" | "week" | "month"> = {
   revenueWeek: "week",
   revenueMonth: "month",
 };
-
-interface RecentEntry {
-  id: string;
-  description: string;
-  date: string;
-  duration: number;
-  formattedDuration: string | null;
-  formattedAmount: string | null;
-  projectId: string;
-}
 
 interface MonthlyEarnings {
   month: string;
@@ -339,33 +331,7 @@ export default function DashboardPage() {
       case "projectHours":
         return <ProjectHoursChart data={projectHours} loading={statsLoading} />;
       case "recentEntries":
-        return recentEntries.length > 0 ? (
-          <div>
-            <h3 className="font-display text-xl font-semibold text-foreground mb-4">{t("recentEntries.title")}</h3>
-            <div className="bg-card border border-border/50 rounded-[var(--radius-card)] overflow-hidden">
-              <ul className="divide-y divide-border">
-                {recentEntries.map((entry) => (
-                  <li key={entry.id} className="px-6 py-4 hover:bg-muted transition-colors">
-                    <div className="flex items-center justify-between">
-                      <div className="flex-1">
-                        <p className="text-sm font-medium text-foreground">{entry.description}</p>
-                        <p className="text-sm text-muted-foreground">{formats.date(entry.date)}</p>
-                      </div>
-                      <div className="text-end">
-                        <p className="font-mono text-sm font-medium tabular-nums text-foreground">
-                          {entry.formattedAmount ?? entry.formattedDuration}
-                        </p>
-                        {entry.formattedAmount && entry.formattedDuration && (
-                          <p className="font-mono text-xs tabular-nums text-muted-foreground">{entry.formattedDuration}</p>
-                        )}
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        ) : null;
+        return recentEntries.length > 0 ? <RecentEntriesCard entries={recentEntries} /> : null;
       default:
         return null;
     }
@@ -377,11 +343,11 @@ export default function DashboardPage() {
       <PageContainer>
         <PageHeader
           title={t("pageTitle")}
-          subtitle={t("pageSubtitle")}
+          inlineAction
         >
           <Link
             href="/settings?tab=appearance"
-            className="inline-flex min-h-11 touch-manipulation items-center gap-2 rounded-[var(--radius)] border border-border bg-card px-4 py-2 text-sm font-semibold text-muted-foreground transition-[background-color,border-color,color] hover:border-border-strong hover:bg-card-elevated hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className={buttonVariants({ variant: "ghost" })}
           >
             <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
             {t("customizeButton")}
@@ -393,7 +359,7 @@ export default function DashboardPage() {
 
         {/* First-time user checklist */}
         {!statsLoading && isFirstTimeUser && (
-          <div className="mt-6 rounded-[var(--radius-card)] bg-accent/5 border border-accent/20 p-5 sm:p-6 motion-safe:animate-fade-up">
+          <div className="mt-6 rounded-[var(--radius-card)] bg-accent/5 border border-accent/20 p-5 sm:p-6">
             <h3 className="font-display text-xl font-semibold text-foreground mb-1">{t("gettingStarted.title")}</h3>
             <p className="text-sm text-muted-foreground mb-5">{t("gettingStarted.subtitle")}</p>
             <div className="grid gap-3 sm:grid-cols-3">
@@ -405,7 +371,7 @@ export default function DashboardPage() {
                   <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10">
                     <Users className="h-5 w-5 text-primary" />
                   </div>
-                  <span className="text-primary text-lg transition-transform group-hover:-translate-x-1">←</span>
+                  <ArrowLeft className="h-5 w-5 text-primary ltr:rotate-180" aria-hidden="true" />
                 </div>
                 <div>
                   <p className="text-base font-semibold text-foreground">{t("gettingStarted.createClient.title")}</p>
@@ -420,7 +386,7 @@ export default function DashboardPage() {
                   <div className="flex h-10 w-10 items-center justify-center rounded-full bg-secondary/10">
                     <FolderOpen className="h-5 w-5 text-muted-foreground" />
                   </div>
-                  <span className="text-primary text-lg transition-transform group-hover:-translate-x-1">←</span>
+                  <ArrowLeft className="h-5 w-5 text-primary ltr:rotate-180" aria-hidden="true" />
                 </div>
                 <div>
                   <p className="text-base font-semibold text-foreground">{t("gettingStarted.createProject.title")}</p>
@@ -435,7 +401,7 @@ export default function DashboardPage() {
                   <div className="flex h-10 w-10 items-center justify-center rounded-full bg-success/10">
                     <Clock className="h-5 w-5 text-success" />
                   </div>
-                  <span className="text-primary text-lg transition-transform group-hover:-translate-x-1">←</span>
+                  <ArrowLeft className="h-5 w-5 text-primary ltr:rotate-180" aria-hidden="true" />
                 </div>
                 <div>
                   <p className="text-base font-semibold text-foreground">{t("gettingStarted.logTime.title")}</p>
@@ -449,7 +415,7 @@ export default function DashboardPage() {
         {/* Stats Cards — order & visibility driven by the user's saved layout
             (dashboardConfig). RTL: first item renders rightmost. */}
         {statsLoading ? (
-          <div className={`mt-5 grid gap-2 sm:gap-3 ${cardGridClass}`}>
+          <div className={`mt-3 grid gap-2 sm:gap-3 ${cardGridClass}`}>
             {Array.from({ length: expectedCardCount }).map((_, i) => (
               <div key={i} className="bg-card border border-border rounded-[var(--radius-card)] p-3 sm:p-4">
                 <Skeleton className="h-3 w-1/2 mb-3" />
@@ -462,8 +428,8 @@ export default function DashboardPage() {
             <LoadError message={t("stats.error")} onRetry={() => void fetchStats()} />
           </div>
         ) : stats && !isFirstTimeUser && visibleCards.length > 0 ? (
-          <div className={`mt-5 grid gap-2 sm:gap-3 ${cardGridClass}`}>
-            {visibleCards.map((card, index) => {
+          <div className={`mt-3 grid gap-2 sm:gap-3 ${cardGridClass}`}>
+            {visibleCards.map((card) => {
               const meta = getWidgetMeta(card.id);
               const accent = Boolean(meta?.accent);
               const label = meta ? t(meta.labelKey) : card.id;
@@ -472,10 +438,10 @@ export default function DashboardPage() {
               return (
                 <div
                   key={card.id}
-                  className={`@container min-w-0 rounded-[var(--radius-card)] border p-3 transition-[background-color,border-color] sm:p-4 motion-safe:animate-fade-up stagger-${Math.min(index + 1, 5)} ${
+                  className={`@container min-w-0 rounded-[var(--radius-card)] border p-3 sm:p-4 ${
                     accent
-                      ? "col-span-2 order-first sm:order-none sm:col-span-1 bg-primary/[0.06] border-primary/25 hover:border-primary/40"
-                      : "bg-card border-border hover:border-border-strong"
+                      ? "col-span-2 order-first sm:order-none sm:col-span-1 bg-primary/[0.06] border-primary/25"
+                      : "bg-card border-border"
                   }`}
                 >
                   <p className="text-xs font-semibold leading-tight text-muted-foreground">{label}</p>
@@ -484,7 +450,7 @@ export default function DashboardPage() {
                       ? "mt-1 sm:mt-2 text-[clamp(0.875rem,17cqi,1.5rem)] text-primary"
                       : "mt-1 sm:mt-2 text-base sm:text-[clamp(0.875rem,17cqi,1.5rem)] text-foreground"
                   }`}>
-                    {cardValues[card.id]}
+                    <bdi>{cardValues[card.id]}</bdi>
                   </p>
                   {stats.otherCurrencies?.map((other) => {
                     const value = other[REVENUE_CARD_PERIOD[card.id]];
@@ -598,7 +564,7 @@ export default function DashboardPage() {
                         onClick={() => openNotesEditor(timer.id, timer.notes)}
                         aria-label={hasNotes ? tTimer("bar.editNotes") : tTimer("bar.addNotes")}
                         title={hasNotes ? tTimer("bar.editNotes") : tTimer("bar.addNotes")}
-                        className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-4 py-2.5 text-sm font-semibold transition-colors ${
+                        className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius)] min-h-11 px-4 py-2.5 text-sm font-semibold transition-colors ${
                           hasNotes || editingNotes
                             ? "bg-primary/15 text-primary hover:bg-primary/25"
                             : "border border-border text-foreground hover:bg-muted"
@@ -611,7 +577,7 @@ export default function DashboardPage() {
                         <button
                           onClick={() => handleResumeTimer(timer.id)}
                           disabled={resumingTimerId === timer.id}
-                          className="flex-1 whitespace-nowrap rounded-md bg-success px-5 py-2.5 text-sm font-semibold text-success-foreground hover:bg-success/90 disabled:opacity-50 transition-colors sm:flex-initial"
+                          className="flex-1 whitespace-nowrap rounded-[var(--radius)] min-h-11 bg-success px-5 py-2.5 text-sm font-semibold text-success-foreground hover:bg-success/90 disabled:opacity-50 transition-colors sm:flex-initial"
                         >
                           {resumingTimerId === timer.id ? t("activeTimers.resumingButton") : t("activeTimers.resumeButton")}
                         </button>
@@ -619,14 +585,14 @@ export default function DashboardPage() {
                         <button
                           onClick={() => handlePauseTimer(timer.id)}
                           disabled={pausingTimerId === timer.id}
-                          className="flex-1 whitespace-nowrap rounded-md bg-accent px-5 py-2.5 text-sm font-semibold text-accent-foreground hover:bg-accent/90 disabled:opacity-50 transition-colors sm:flex-initial"
+                          className="flex-1 whitespace-nowrap rounded-[var(--radius)] min-h-11 bg-accent px-5 py-2.5 text-sm font-semibold text-accent-foreground hover:bg-accent/90 disabled:opacity-50 transition-colors sm:flex-initial"
                         >
                           {pausingTimerId === timer.id ? t("activeTimers.pausingButton") : t("activeTimers.pauseButton")}
                         </button>
                       )}
                       <button
                         onClick={() => handleStopTimer(timer.id)}
-                        className="flex-1 whitespace-nowrap rounded-md bg-destructive px-5 py-2.5 text-sm font-semibold text-destructive-foreground hover:bg-destructive/90 transition-colors sm:flex-initial"
+                        className="flex-1 whitespace-nowrap rounded-[var(--radius)] min-h-11 bg-destructive px-5 py-2.5 text-sm font-semibold text-destructive-foreground hover:bg-destructive/90 transition-colors sm:flex-initial"
                       >
                         {t("activeTimers.stopButton")}
                       </button>
@@ -674,34 +640,13 @@ export default function DashboardPage() {
             </div>
           </div>
         ) : (
-          <div className="mt-6">
-            {/* One consolidated quick-actions card. The persistent timer bar (and
-                the T shortcut) are the primary way to start a timer; this card is
-                the discoverable entry point for the common create actions. */}
-            <div className="bg-card border border-border/50 rounded-[var(--radius-card)] p-5 sm:p-6">
-              <div className="flex items-center gap-2">
-                <h3 className="font-display text-xl sm:text-2xl font-semibold text-foreground">{t("quickActions.title")}</h3>
-                <kbd className="hidden sm:inline-block px-2 py-1 text-xs font-semibold text-muted-foreground bg-muted border border-border rounded">T</kbd>
-              </div>
-              <p className="mt-1 text-sm text-muted-foreground">{t("quickActions.subtitle")}</p>
-              <div className="mt-4 flex flex-wrap gap-2">
-                <Button
-                  onClick={() => setShowTimerModal(true)}
-                >
-                  {t("quickTimer.startButton")}
-                </Button>
-                <Button asChild variant="outline"><Link href="/entries?new=item">{t("billingItem.addButton")}</Link></Button>
-                <Button asChild variant="outline"><Link href="/tasks?create=true">{t("task.createButton")}</Link></Button>
-                <Button asChild variant="ghost"><Link href="/entries?new=manual">{t("quickTimer.manualEntryButton")}</Link></Button>
-              </div>
-            </div>
-          </div>
+          <QuickActionsCard onStartTimer={() => setShowTimerModal(true)} />
         )}
 
         {/* Lower sections — order & visibility from the saved layout. Charts
             take one column each; recent-entries spans the full width. */}
         {(stats || statsLoading) && !isFirstTimeUser && visibleSections.length > 0 && (
-          <div className="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
             {visibleSections.map((section) => {
               const node = renderSection(section.id);
               if (!node) return null;
