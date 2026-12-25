@@ -52,7 +52,7 @@ function run(): void {
     "The localized 404 message must be the semantic heading with usable recovery targets"
   );
   assert(
-    adminSources.includes('role="alert"') &&
+    adminSources.split("<LoadError").length - 1 === 4 &&
       adminSources.includes('role="status"') &&
       adminSources.includes("setLoadError(true)") &&
       adminSources.includes("min-h-11"),

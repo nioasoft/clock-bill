@@ -4,15 +4,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@/src/i18n/navigation";
 import { useTranslations } from "next-intl";
 import { useTimer } from "@/contexts/timer-context";
-import { ClockFaceMarks } from "@/components/ui/thematic-elements";
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { SimpleSelect } from "@/components/ui/simple-select";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { RatesStatus } from "@/components/rates-status";
 import { readRecentWorkContext } from "@/lib/recent-work-context";
@@ -99,20 +99,23 @@ export function TimerStartModal() {
     setTimerDescription("");
   };
 
+  const canStart = !startingTimer && Boolean(selectedProject) && timerRatesStatus === "ready";
+
   return (
     <Dialog open={showTimerModal} onOpenChange={(open) => { if (!open) handleClose(); }}>
-      <DialogContent showCloseButton={false}>
-        <DialogHeader className="relative">
-          <ClockFaceMarks
-            size={32}
-            className="absolute top-0 end-0 opacity-10 text-foreground"
-          />
+      <DialogContent variant="sheet" aria-describedby={undefined}>
+        <DialogHeader>
           <DialogTitle className="font-display">{t("start.title")}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4">
-          {hasProjects ? (
-            <>
+        {hasProjects ? (
+            <form
+              className="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (canStart) void handleStartTimer();
+              }}
+            >
               {multiClient && (
                 <div>
                   <label
@@ -228,22 +231,20 @@ export function TimerStartModal() {
                 </div>
               )}
 
-              <div className="flex gap-3 justify-end">
+              <DialogFooter>
                 <Button
+                  type="button"
                   variant="secondary"
                   onClick={handleClose}
                   disabled={startingTimer}
                 >
                   {t("start.cancel")}
                 </Button>
-                <Button
-                  onClick={handleStartTimer}
-                  disabled={startingTimer || !selectedProject || timerRatesStatus !== "ready"}
-                >
+                <Button type="submit" disabled={!canStart}>
                   {startingTimer ? t("start.starting") : t("start.startButton")}
                 </Button>
-              </div>
-            </>
+              </DialogFooter>
+            </form>
           ) : (
             <div className="text-center py-4">
               <p className="text-muted-foreground mb-4">{t("start.noProjects")}</p>
@@ -254,27 +255,23 @@ export function TimerStartModal() {
                 <Link
                   href="/projects?create=true"
                   onClick={() => setShowTimerModal(false)}
-                  className="inline-flex items-center justify-center px-4 py-2.5 text-sm font-medium text-primary-foreground bg-primary rounded-[var(--radius)] hover:bg-primary/90 min-h-[44px]"
+                  className={buttonVariants()}
                 >
                   {t("start.createProject")}
                 </Link>
                 <Link
                   href="/clients?create=true"
                   onClick={() => setShowTimerModal(false)}
-                  className="inline-flex items-center justify-center px-4 py-2.5 text-sm font-medium text-muted-foreground bg-muted rounded-[var(--radius)] hover:bg-muted/80 min-h-[44px]"
+                  className={buttonVariants({ variant: "secondary" })}
                 >
                   {t("start.createClient")}
                 </Link>
               </div>
-              <button
-                onClick={() => setShowTimerModal(false)}
-                className="mt-3 px-4 py-2 text-sm text-muted-foreground hover:text-foreground"
-              >
+              <Button type="button" variant="ghost" className="mt-2" onClick={() => setShowTimerModal(false)}>
                 {t("start.cancel")}
-              </button>
+              </Button>
             </div>
           )}
-        </div>
       </DialogContent>
     </Dialog>
   );

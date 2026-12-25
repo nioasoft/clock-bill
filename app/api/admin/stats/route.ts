@@ -7,6 +7,10 @@ const logger = createLogger("api:admin:stats");
 import { NextResponse } from "next/server";
 import { adminQuery } from "@/lib/db";
 import { getAdminUser } from "@/lib/admin";
+import { fillDailyCounts } from "@/lib/admin-view";
+import { addDays, appDateBoundaries, APP_TIMEZONE } from "@/lib/dates";
+
+const TREND_DAYS = 30;
 
 export async function GET(): Promise<NextResponse> {
   try {
@@ -15,18 +19,12 @@ export async function GET(): Promise<NextResponse> {
       return NextResponse.json({ success: false, error_code: "FORBIDDEN", message: "אין הרשאה" }, { status: 403 });
     }
 
-    const today = new Date().toISOString().split("T")[0];
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-    const thirtyDaysAgoStr = thirtyDaysAgo.toISOString().split("T")[0];
-
-    const sevenDaysAgo = new Date();
-    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-    const sevenDaysAgoStr = sevenDaysAgo.toISOString().split("T")[0];
-
-    const startOfMonth = new Date();
-    startOfMonth.setDate(1);
-    const startOfMonthStr = startOfMonth.toISOString().split("T")[0];
+    // Sign-ups are stamped in UTC; count them by the Israeli calendar day, like
+    // the rest of the app.
+    const { today, startOfMonth } = appDateBoundaries();
+    const weekStart = addDays(today, -6);
+    const trendStart = addDays(today, 1 - TREND_DAYS);
+    const signupDay = `(created_at AT TIME ZONE 'UTC' AT TIME ZONE '${APP_TIMEZONE}')::date`;
 
     // Run all queries in parallel
     const [
@@ -41,22 +39,22 @@ export async function GET(): Promise<NextResponse> {
       registrationTrendResult,
     ] = await Promise.all([
       adminQuery<{ count: string }>('SELECT COUNT(*) as count FROM "user"'),
-      adminQuery<{ count: string }>('SELECT COUNT(*) as count FROM "user" WHERE created_at::date = $1', [today]),
+      adminQuery<{ count: string }>(`SELECT COUNT(*) as count FROM "user" WHERE ${signupDay} = $1`, [today]),
       adminQuery<{ count: string }>("SELECT COUNT(*) as count FROM time_entries"),
       adminQuery<{ count: string }>("SELECT COUNT(*) as count FROM time_entries WHERE date = $1", [today]),
       adminQuery<{ count: string }>(
         "SELECT COUNT(*) as count FROM time_entries WHERE start_time IS NOT NULL AND end_time IS NULL"
       ),
-      adminQuery<{ count: string }>('SELECT COUNT(*) as count FROM "user" WHERE created_at::date >= $1', [sevenDaysAgoStr]),
-      adminQuery<{ count: string }>('SELECT COUNT(*) as count FROM "user" WHERE created_at::date >= $1', [startOfMonthStr]),
+      adminQuery<{ count: string }>(`SELECT COUNT(*) as count FROM "user" WHERE ${signupDay} >= $1`, [weekStart]),
+      adminQuery<{ count: string }>(`SELECT COUNT(*) as count FROM "user" WHERE ${signupDay} >= $1`, [startOfMonth]),
       adminQuery<{ count: string }>("SELECT COUNT(*) as count FROM projects"),
       adminQuery<{ day: string; count: string }>(
-        `SELECT created_at::date as day, COUNT(*) as count
+        `SELECT ${signupDay}::text as day, COUNT(*) as count
          FROM "user"
-         WHERE created_at::date >= $1
-         GROUP BY created_at::date
-         ORDER BY day ASC`,
-        [thirtyDaysAgoStr]
+         WHERE ${signupDay} >= $1
+         GROUP BY 1
+         ORDER BY 1`,
+        [trendStart]
       ),
     ]);
 
@@ -71,10 +69,11 @@ export async function GET(): Promise<NextResponse> {
         newThisWeek: parseInt(newWeekResult.rows[0].count),
         newThisMonth: parseInt(newMonthResult.rows[0].count),
         totalProjects: parseInt(totalProjectsResult.rows[0].count),
-        registrationTrend: registrationTrendResult.rows.map((r) => ({
-          day: r.day,
-          count: parseInt(r.count),
-        })),
+        registrationTrend: fillDailyCounts(
+          registrationTrendResult.rows.map((r) => ({ day: r.day, count: parseInt(r.count) })),
+          today,
+          TREND_DAYS
+        ),
       },
     }, {
       headers: {

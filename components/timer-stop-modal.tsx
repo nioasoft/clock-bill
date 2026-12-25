@@ -2,17 +2,23 @@
 
 import { useTranslations } from "next-intl";
 import { useTimer } from "@/contexts/timer-context";
-import { ClockFaceMarks } from "@/components/ui/thematic-elements";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 
 export function TimerStopModal() {
   const t = useTranslations("Timer");
   const {
+    projects,
+    runningTimers,
     showStopTimerModal,
     elapsedTimes,
     stopTimerTargetId,
@@ -32,106 +38,102 @@ export function TimerStopModal() {
     setStopTimerMarkDone,
   } = useTimer();
 
-  // Elapsed for the specific timer being stopped.
+  // Several timers can run at once: say which one this is.
+  const timer = runningTimers.find((item) => item.id === stopTimerTargetId);
+  const project = projects.find((item) => item.id === timer?.projectId);
   const elapsedTime = (stopTimerTargetId && elapsedTimes[stopTimerTargetId]) || "0:00";
 
   return (
-    <Dialog open={showStopTimerModal} onOpenChange={(open) => { if (!open) cancelStopTimer(); }}>
-      <DialogContent showCloseButton={false}>
-        <DialogHeader className="relative">
-          <ClockFaceMarks
-            size={32}
-            className="absolute top-0 end-0 opacity-10 text-foreground"
-          />
+    <Dialog open={showStopTimerModal} onOpenChange={(open) => { if (!open && !stoppingTimer) cancelStopTimer(); }}>
+      <DialogContent variant="sheet" aria-describedby={undefined}>
+        <DialogHeader>
           <DialogTitle className="font-display">{t("stop.title")}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4">
-          {/* Current elapsed time */}
-          <div className="bg-accent/10 rounded-[var(--radius-card)] border border-accent/20 p-3">
-            <p className="text-sm text-muted-foreground mb-1">{t("stop.elapsedLabel")}</p>
-            <p className="font-mono text-2xl font-bold text-accent">
+        {/* noValidate: "90 minutes" is a fine correction, not an error. */}
+        <form
+          noValidate
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!stoppingTimer) void confirmStopTimer();
+          }}
+        >
+          <div className="flex items-center justify-between gap-4 rounded-[var(--radius-card)] border border-border bg-background px-4 py-3">
+            <div className="min-w-0">
+              {project ? (
+                <>
+                  <p dir="auto" className="truncate text-start text-sm font-semibold text-foreground">{project.name}</p>
+                  <p dir="auto" className="truncate text-start text-xs text-muted-foreground">{project.clientName}</p>
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">{t("stop.elapsedLabel")}</p>
+              )}
+            </div>
+            <p
+              role="timer"
+              aria-label={`${t("stop.elapsedLabel")} ${elapsedTime}`}
+              className="shrink-0 font-mono text-2xl font-bold tabular-nums text-accent"
+            >
               {elapsedTime}
             </p>
           </div>
 
-          {/* Description */}
           <div>
-            <label
-              htmlFor="stop-description"
-              className="block text-sm font-medium text-foreground mb-1"
-            >
-              {t("stop.descriptionLabel")}
-            </label>
-            <input
-              type="text"
+            <Label htmlFor="stop-description">{t("stop.descriptionLabel")}</Label>
+            <Input
               id="stop-description"
+              dir="auto"
               value={stopTimerDescription}
               onChange={(e) => setStopTimerDescription(e.target.value)}
               placeholder={t("stop.descriptionPlaceholder")}
-              className="w-full rounded-[var(--radius)] border border-border bg-background px-3 py-2 text-sm focus:border-primary focus:ring-2 focus:ring-primary/20"
               disabled={stoppingTimer}
             />
           </div>
 
-          {/* Notes — appear in the report */}
           <div>
-            <label
-              htmlFor="stop-notes"
-              className="block text-sm font-medium text-foreground mb-1"
-            >
-              {t("stop.notesLabel")}
-            </label>
-            <textarea
+            <Label htmlFor="stop-notes">{t("stop.notesLabel")}</Label>
+            <Textarea
               id="stop-notes"
-              rows={3}
+              dir="auto"
+              rows={2}
               value={stopTimerNotes}
               onChange={(e) => setStopTimerNotes(e.target.value)}
               placeholder={t("stop.notesPlaceholder")}
-              className="w-full resize-y rounded-[var(--radius)] border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground/50 focus:border-primary focus:ring-2 focus:ring-primary/20"
               disabled={stoppingTimer}
             />
           </div>
 
-          {/* Duration adjustment */}
           <div role="group" aria-labelledby="stop-duration-label">
-            <p id="stop-duration-label" className="block text-sm font-medium text-foreground mb-1">
+            <p id="stop-duration-label" className="mb-1 text-sm font-medium text-foreground">
               {t("stop.adjustDuration")}
             </p>
-            <div className="flex gap-2 items-center">
-              <div className="flex-1">
-                <input
-                  type="number"
-                  id="stop-hours"
-                  min="0"
-                  value={stopTimerHours}
-                  onChange={(e) => setStopTimerHours(e.target.value)}
-                  placeholder="0"
-                  className="w-full rounded-[var(--radius)] border border-border bg-background px-3 py-2 text-sm focus:border-primary focus:ring-2 focus:ring-primary/20 font-mono"
-                  disabled={stoppingTimer}
-                />
-                <label htmlFor="stop-hours" className="mt-1 block text-xs text-muted-foreground">{t("stop.hours")}</label>
-              </div>
-              <span className="text-muted-foreground text-lg">:</span>
-              <div className="flex-1">
-                <input
-                  type="number"
-                  id="stop-minutes"
-                  min="0"
-                  max="59"
-                  value={stopTimerMinutes}
-                  onChange={(e) => setStopTimerMinutes(e.target.value)}
-                  placeholder="00"
-                  className="w-full rounded-[var(--radius)] border border-border bg-background px-3 py-2 text-sm focus:border-primary focus:ring-2 focus:ring-primary/20 font-mono"
-                  disabled={stoppingTimer}
-                />
-                <label htmlFor="stop-minutes" className="mt-1 block text-xs text-muted-foreground">{t("stop.minutes")}</label>
-              </div>
+            <div className="flex items-center gap-5">
+              {([
+                { id: "stop-hours", label: t("stop.hours"), value: stopTimerHours, set: setStopTimerHours, max: undefined },
+                { id: "stop-minutes", label: t("stop.minutes"), value: stopTimerMinutes, set: setStopTimerMinutes, max: 59 },
+              ]).map((field) => (
+                <div key={field.id} className="flex items-center gap-2">
+                  <Input
+                    id={field.id}
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={field.max}
+                    value={field.value}
+                    onChange={(e) => field.set(e.target.value)}
+                    onFocus={(e) => e.target.select()}
+                    className="w-20 text-center font-mono tabular-nums"
+                    disabled={stoppingTimer}
+                  />
+                  <label htmlFor={field.id} className="text-sm text-muted-foreground">{field.label}</label>
+                </div>
+              ))}
             </div>
           </div>
 
           {stopTimerCanComplete && (
-            <label className="flex items-center gap-2 cursor-pointer select-none">
+            <label className="flex min-h-11 cursor-pointer select-none items-center gap-2">
               <input
                 type="checkbox"
                 checked={stopTimerMarkDone}
@@ -143,23 +145,15 @@ export function TimerStopModal() {
             </label>
           )}
 
-          <div className="flex gap-3 justify-end">
-            <button
-              onClick={cancelStopTimer}
-              disabled={stoppingTimer}
-              className="px-4 py-2.5 text-sm font-medium text-muted-foreground bg-muted rounded-[var(--radius)] hover:bg-muted/80 disabled:opacity-50 min-h-[44px]"
-            >
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={cancelStopTimer} disabled={stoppingTimer}>
               {t("stop.cancel")}
-            </button>
-            <button
-              onClick={confirmStopTimer}
-              disabled={stoppingTimer}
-              className="px-4 py-2.5 text-sm font-medium text-destructive-foreground bg-destructive rounded-[var(--radius)] hover:bg-destructive/90 disabled:opacity-50 min-h-[44px]"
-            >
+            </Button>
+            <Button type="submit" disabled={stoppingTimer}>
               {stoppingTimer ? t("stop.saving") : t("stop.saveButton")}
-            </button>
-          </div>
-        </div>
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

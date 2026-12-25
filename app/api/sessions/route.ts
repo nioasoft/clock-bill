@@ -8,17 +8,20 @@ const logger = createLogger("api:sessions");
  * rather than querying the database directly. The response shape is kept
  * identical to the legacy implementation so the settings page consumer
  * (`app/settings/page.tsx`) does not need to change:
- *   { success, sessions: [{ id, created_at, expires_at, is_current }] }
+ *   { success, sessions: [{ id, created_at, expires_at, is_current, device }] }
  */
 import { NextResponse } from "next/server";
 import { headers as nextHeaders } from "next/headers";
 import { auth } from "@/lib/auth/better-auth";
+import { deviceLabel } from "@/lib/device-label";
 
 export interface Session {
   id: string;
   created_at: string;
   expires_at: string;
   is_current: boolean;
+  /** "Chrome · macOS", or null when the browser is unknown. */
+  device: string | null;
 }
 
 export interface SessionsResponse {
@@ -59,6 +62,7 @@ export async function GET(): Promise<NextResponse> {
           ? session.expiresAt.toISOString()
           : String(session.expiresAt),
       is_current: session.token === currentSessionToken,
+      device: deviceLabel(session.userAgent),
     }));
 
     return NextResponse.json({

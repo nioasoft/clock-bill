@@ -11,6 +11,10 @@ function source(...segments: string[]): string {
 
 function run(): void {
   const settings = source("app", "[locale]", "settings", "page.tsx");
+  // The page's cards live in their own files.
+  const cards = ["notifications-card", "sessions-card", "image-upload-card"]
+    .map((name) => source("components", "settings", `${name}.tsx`))
+    .join("\n");
   const sectionNav = source("components", "settings", "settings-section-nav.tsx");
   const dashboardCustomizer = source("components", "dashboard-customizer.tsx");
 
@@ -31,7 +35,7 @@ function run(): void {
     "settings-security",
     "settings-data",
   ]) {
-    assert(settings.includes(`id=\"${id}\"`), `Settings section is missing its ${id} anchor`);
+    assert((settings + cards).includes(`id=\"${id}\"`), `Settings section is missing its ${id} anchor`);
   }
   assert(
     settings.includes('url.searchParams.set("tab", nextTab)') &&
@@ -54,6 +58,10 @@ function run(): void {
     dashboardCustomizer.includes("patchProfile.isPending || saved || saveError") &&
       dashboardCustomizer.includes("aria-live=\"polite\""),
     "Dashboard autosave feedback must remain visible and announced"
+  );
+  assert(
+    sectionNav.includes("aria-current") && !settings.includes(" order-"),
+    "The section bar must mark the current section, and source order must match what is on screen"
   );
   assert(!settings.includes("transition-all"), "Settings must transition explicit properties only");
   assert(!dashboardCustomizer.includes("transition-all"), "Dashboard customizer must transition explicit properties only");
