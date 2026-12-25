@@ -1376,8 +1376,8 @@ export default function EntriesPage() {
             </div>
           ) : (
             <>
-              {/* Desktop Table View */}
-              <div className="hidden md:block overflow-x-auto">
+              {/* Table, once the window has room for all its columns beside the sidebar */}
+              <div className="hidden overflow-x-auto xl:block">
                 <table className="min-w-full divide-y divide-border">
                   <thead className="bg-surface">
                     <tr>
@@ -1511,7 +1511,7 @@ export default function EntriesPage() {
             </div>
 
             {/* Mobile Card View */}
-            <div className="space-y-2 md:hidden">
+            <div className="space-y-2 xl:hidden">
               {entries.map((entry) => (
                 <div
                   key={entry.id}
