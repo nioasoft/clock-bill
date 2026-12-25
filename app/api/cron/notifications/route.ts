@@ -8,7 +8,7 @@ import { settlementReminderEmail } from "@/lib/emails/settlement-reminder";
 import { isSettlementReminderDue } from "@/lib/settlements";
 import { formatCurrency } from "@/lib/currency";
 import { loadAutomaticReminders, sendDueReminder } from "@/lib/payment-reminders-server";
-import { loadSettlementClients, type SettlementClient } from "@/lib/settlements-server";
+import { loadSettlementClients } from "@/lib/settlements-server";
 import { dueReminderDate, localNow, reminderMinutes } from "@/lib/push-schedule";
 
 const logger = createLogger("cron:notifications");
@@ -197,28 +197,17 @@ async function sendSettlementReminders(now: Date, pushOn: boolean): Promise<Stag
       WHERE EXISTS (SELECT 1 FROM clients c
                      WHERE c.user_id = up.user_id AND c.is_active = true AND c.settlement_billing_day IS NOT NULL)`
   );
-  if (users.length === 0) return { sent: 0, failed: 0 };
-  const userById = new Map(users.map((user) => [user.user_id, { ...user, local: localNow(user.timezone, now) }]));
-  const rows = await loadSettlementClients(
-    { query: adminQuery },
-    (userId) => (userById.get(userId)?.local ?? localNow(null, now)).date
-  );
-
-  // Group strictly by user (tenant isolation): one push + one email per user.
-  const byUser = new Map<string, SettlementClient[]>();
-  for (const r of rows) {
-    const user = userById.get(r.userId);
-    // Due = billing day reached, not reminded since, and past the morning anchor.
-    const due =
-      user &&
-      user.local.minutes >= reminderMinutes(user.daily_reminder_time) &&
-      isSettlementReminderDue({ billingDay: r.billingDay, remindedAt: r.remindedAt, today: user.local.date });
-    if (due) byUser.set(r.userId, [...(byUser.get(r.userId) ?? []), r]);
-  }
-
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "https://www.clock-bill.com";
-  return forEachIsolated("settlement reminder", byUser, async ([userId, clients]) => {
-    const user = userById.get(userId)!;
+  // One user at a time: isolates tenants, so bad data in one account can't stop the rest.
+  return forEachIsolated("settlement reminder", users, async (user) => {
+    const userId = user.user_id;
+    const local = localNow(user.timezone, now);
+    if (local.minutes < reminderMinutes(user.daily_reminder_time)) return false;
+    // Due = billing day reached and not reminded since.
+    const clients = (await loadSettlementClients({ query: adminQuery }, () => local.date, userId)).filter((c) =>
+      isSettlementReminderDue({ billingDay: c.billingDay, remindedAt: c.remindedAt, today: local.date })
+    );
+    if (clients.length === 0) return false;
     const to = user.email;
     const loc = norm(user.locale);
 
@@ -248,7 +237,7 @@ async function sendSettlementReminders(now: Date, pushOn: boolean): Promise<Stag
     await adminQuery(
       `UPDATE clients SET settlement_reminded_at = $3::date, updated_at = NOW()
         WHERE id = ANY($1::text[]) AND user_id = $2`,
-      [clients.map((r) => r.clientId), userId, user.local.date]
+      [clients.map((r) => r.clientId), userId, local.date]
     );
     return true;
   });

@@ -4,7 +4,7 @@ import { isoDate } from "./dates";
 /** A single entry can't bill more than 24h. */
 const MAX_ENTRY_MINUTES = 24 * 60;
 /** Generous upper bound for a unit price / item quantity (stops absurd values). */
-const MAX_MONEY = 1_000_000;
+export const MAX_MONEY = 1_000_000;
 const MAX_QUANTITY = 1_000_000;
 
 /** Calendar date within a sane window: ~2 years back to +1 day (timezone slack),

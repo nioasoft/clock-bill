@@ -17,7 +17,7 @@ const stopTimerSchema = z.object({
   entryId: z.string({ message: "הטיימר לא נמצא או כבר הופסק" }).min(1, "הטיימר לא נמצא או כבר הופסק"),
   description: z.string().max(5000).nullish(),
   notes: z.string().max(5000).nullish(),
-  duration: z.number().min(0).nullish(),
+  duration: z.number().min(0).max(366 * 24 * 60).nullish(),
   markTaskDone: z.boolean().nullish(),
 });
 

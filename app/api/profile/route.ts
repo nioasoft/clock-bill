@@ -3,6 +3,7 @@
  * GET: Retrieve user profile
  * PATCH: Update user profile
  */
+import { MAX_MONEY } from "@/lib/schemas/entries";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { query } from "@/lib/db";
@@ -75,7 +76,7 @@ const updateProfileSchema = z.object({
   // Onboarding / billing base. profession + defaultBillingRounding are
   // allow-list-checked in the handler (Hebrew 400 on bad value).
   profession: z.string().max(50).nullable().optional(),
-  defaultRate: z.number().min(0).nullable().optional(),
+  defaultRate: z.number().min(0).max(MAX_MONEY).nullable().optional(),
   defaultBillingRounding: z.string().max(50).optional(),
   onboarded: z.boolean().optional(),
 });

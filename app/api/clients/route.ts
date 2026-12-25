@@ -1,3 +1,4 @@
+import { MAX_MONEY } from "@/lib/schemas/entries";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { appToday } from "@/lib/dates";
@@ -36,8 +37,8 @@ const createClientSchema = z.object({
   settlementBillingDay: z.number().int().min(1).max(31).nullish(),
   isRetainer: z.boolean().nullish(),
   retainerHours: z.number().min(0).max(744).nullish(),
-  retainerMonthlyFee: z.number().min(0).nullish(),
-  overageRate: z.number().min(0).nullish(),
+  retainerMonthlyFee: z.number().min(0).max(MAX_MONEY).nullish(),
+  overageRate: z.number().min(0).max(MAX_MONEY).nullish(),
   /** First month the retainer covers; defaults to the current one. */
   retainerStartMonth: z.string().regex(PERIOD_MONTH, "חודש לא תקין").nullish(),
   /** null = the business default. */

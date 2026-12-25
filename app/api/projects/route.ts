@@ -1,3 +1,4 @@
+import { MAX_MONEY } from "@/lib/schemas/entries";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { appToday } from "@/lib/dates";
@@ -19,7 +20,7 @@ const createProjectSchema = z.object({
   startDate: z.string().nullish(),
   endDate: z.string().nullish(),
   fixedMonthlyEnabled: z.boolean().nullish(),
-  fixedMonthlyFee: z.number().nullish(),
+  fixedMonthlyFee: z.number().max(MAX_MONEY).nullish(),
   fixedMonthlyStartDate: z.string().nullish(),
   fixedMonthlyEndDate: z.string().nullish(),
   // null/absent => inherit the client's rounding; otherwise overrides it.

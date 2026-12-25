@@ -35,12 +35,14 @@ export interface ReminderDocument extends QueryResultRow {
   business_name: string | null;
   business_email: string | null;
   account_email: string;
+  /** Who the document was last emailed to. */
+  sent_to_email: string | null;
   timezone: string | null;
 }
 
 const REMINDER_DOCUMENT_SQL = `
   SELECT d.id, d.user_id, d.doc_number, d.status, d.currency, d.total, d.discount_type, d.discount_value,
-         d.vat_rate_snapshot, d.due_date::text AS due_date, d.last_reminder_stage,
+         d.vat_rate_snapshot, d.due_date::text AS due_date, d.last_reminder_stage, d.sent_to_email,
          COALESCE(d.document_language, c.document_language) AS document_language,
          c.name AS client_name, NULLIF(btrim(c.email), '') AS client_email,
          up.business_name, up.email AS business_email, u.email AS account_email, up.timezone,
@@ -71,7 +73,9 @@ export function amountOwed(doc: ReminderDocument): number {
 
 /**
  * Sends one reminder; false when it wasn't delivered. The client's existing
- * link keeps working: it is extended while valid and replaced only if expired.
+ * link keeps working: it is extended while valid. It is replaced when expired,
+ * or when the client's address changed, so the previous recipient loses access.
+ * An automatic reminder never brings back a link the owner revoked.
  */
 export async function sendPaymentReminder(
   db: SqlRunner,
@@ -79,13 +83,17 @@ export async function sendPaymentReminder(
   options: { today: string; automatic: boolean }
 ): Promise<boolean> {
   if (!doc.client_email) return false;
+  const addressChanged =
+    doc.sent_to_email !== null && doc.sent_to_email.trim().toLowerCase() !== doc.client_email.toLowerCase();
   const link = await db.query<{ public_token: string }>(
     `UPDATE charge_documents
-        SET public_token = CASE WHEN public_token IS NOT NULL AND public_token_expires_at > NOW() THEN public_token ELSE $1 END,
+        SET public_token = CASE WHEN public_token IS NOT NULL AND public_token_expires_at > NOW()
+                                   AND NOT $5::boolean THEN public_token ELSE $1 END,
             public_token_expires_at = $2
       WHERE id = $3 AND user_id = $4 AND status IN ('pending', 'partial')
+        AND (public_token IS NOT NULL OR NOT $6::boolean)
       RETURNING public_token`,
-    [generatePublicToken(), publicLinkExpiry(), doc.id, doc.user_id]
+    [generatePublicToken(), publicLinkExpiry(), doc.id, doc.user_id, addressChanged, options.automatic]
   );
   if (!link.rows[0]) return false;
 
@@ -111,9 +119,10 @@ export async function sendPaymentReminder(
   // The email is out: failing here must not make the caller send it again.
   try {
     await db.query(
-      `UPDATE charge_documents SET last_reminder_at = NOW(), reminder_count = reminder_count + 1, reminder_retry_after = NULL
+      `UPDATE charge_documents SET last_reminder_at = NOW(), reminder_count = reminder_count + 1, reminder_retry_after = NULL,
+              sent_to_email = $3
         WHERE id = $1 AND user_id = $2`,
-      [doc.id, doc.user_id]
+      [doc.id, doc.user_id, doc.client_email]
     );
   } catch (error) {
     logger.error(`Reminder for document ${doc.id} was sent but not recorded`, error);

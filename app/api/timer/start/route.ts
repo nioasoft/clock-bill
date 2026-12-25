@@ -1,3 +1,4 @@
+import { MAX_MONEY } from "@/lib/schemas/entries";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withTransaction } from "@/lib/db";
@@ -14,7 +15,7 @@ const startTimerSchema = z.object({
   projectId: z.string({ message: "נא לבחור פרויקט" }).min(1, "נא לבחור פרויקט"),
   taskId: z.string().nullish(),
   description: z.string().max(5000).nullish(),
-  rate: z.number().min(0).nullish(),
+  rate: z.number().min(0).max(MAX_MONEY).nullish(),
   rateLabel: z.string().max(100).nullish(),
 });
 

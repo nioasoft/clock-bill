@@ -1,3 +1,4 @@
+import { MAX_MONEY } from "@/lib/schemas/entries";
 import { createLogger } from "@/lib/logger";
 const logger = createLogger("api:projects:id");
 import { NextRequest, NextResponse } from "next/server";
@@ -17,7 +18,7 @@ const updateProjectSchema = z.object({
   startDate: z.string().nullish(),
   endDate: z.string().nullish(),
   fixedMonthlyEnabled: z.boolean().nullish(),
-  fixedMonthlyFee: z.number().nullish(),
+  fixedMonthlyFee: z.number().max(MAX_MONEY).nullish(),
   fixedMonthlyStartDate: z.string().nullish(),
   fixedMonthlyEndDate: z.string().nullish(),
   // Present (incl. null) => set the override (null = inherit client); absent => leave unchanged.
