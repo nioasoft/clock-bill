@@ -33,6 +33,8 @@ const CODE_TO_KEY: Record<string, string> = {
   USER_NOT_FOUND: "userNotFound",
   USER_EMAIL_NOT_FOUND: "userNotFound",
   CREDENTIAL_ACCOUNT_NOT_FOUND: "socialAccountOnly",
+  EMAIL_PASSWORD_SIGN_UP_DISABLED: "signupsClosed",
+  SIGNUPS_CLOSED: "signupsClosed",
 };
 
 /**

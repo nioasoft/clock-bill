@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
-import { Link } from "@/src/i18n/navigation";
-import { Check, ArrowRight, Loader2 } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { brandName } from "@/lib/brand";
+import { Link, useRouter } from "@/src/i18n/navigation";
+import { Check, ArrowLeft, Loader2 } from "lucide-react";
 import { authClient } from "@/lib/auth/client";
 import { Button } from "@/components/ui/button";
 import { PublicAccessibilityLink } from "@/components/public-accessibility-link";
@@ -36,6 +37,9 @@ const PAID_TIERS: PaidTier[] = ["starter", "unlimited"];
 export function PricingClient() {
   const t = useTranslations("Pricing");
   const tTrial = useTranslations("Trial");
+  const tContact = useTranslations("Contact");
+  const locale = useLocale();
+  const router = useRouter();
   const [interval, setInterval] = useState<Interval>("annual");
   const [currentTier, setCurrentTier] = useState<Tier | null>(null);
   const [activeClientCount, setActiveClientCount] = useState<number>(0);
@@ -44,7 +48,7 @@ export function PricingClient() {
   const [trialActive, setTrialActive] = useState(false);
   const [trialDaysLeft, setTrialDaysLeft] = useState<number | null>(null);
   const [error, setError] = useState("");
-  const [busyTier, setBusyTier] = useState<PaidTier | null>(null);
+  const [busyTier, setBusyTier] = useState<PaidTier | "manage" | null>(null);
 
   useEffect(() => {
     fetch("/api/account/plan")
@@ -74,21 +78,33 @@ export function PricingClient() {
     setBusyTier(tier);
     setError("");
     try {
-      // The Polar plugin redirects the browser to hosted checkout.
-      await authClient.checkout({ slug: `${tier}-${interval}` });
-    } catch {
-      setError(t("checkoutError"));
-      setBusyTier(null);
+      // The Polar plugin redirects the browser to hosted checkout. Failures come
+      // back in the result; they are not thrown.
+      const { error: checkoutError } = await authClient.checkout({ slug: `${tier}-${interval}` });
+      if (!checkoutError) return;
+      if (checkoutError.status === 401) {
+        // A purchase needs an account first.
+        router.push("/register");
+        return;
+      }
+    } catch (error) {
+      console.error("Checkout failed", error);
     }
+    setError(t("checkoutError"));
+    setBusyTier(null);
   }
 
   async function manage() {
+    setBusyTier("manage");
     setError("");
     try {
-      await authClient.customer.portal();
-    } catch {
-      setError(t("checkoutError"));
+      const { error: portalError } = await authClient.customer.portal();
+      if (!portalError) return;
+    } catch (error) {
+      console.error("Billing portal failed", error);
     }
+    setError(t("checkoutError"));
+    setBusyTier(null);
   }
 
   const priceSuffix = interval === "annual" ? t("perYear") : t("perMonth");
@@ -100,8 +116,8 @@ export function PricingClient() {
           href="/"
           className="inline-flex min-h-11 items-center gap-2 rounded-[var(--radius)] px-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <ArrowRight className="h-4 w-4 rtl:-scale-x-100" />
-          {t("title")}
+          <ArrowLeft className="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" />
+          {tContact("back", { brand: brandName(locale) })}
         </Link>
 
         <header className="mt-8 mb-10 text-center">
@@ -182,14 +198,12 @@ export function PricingClient() {
               <Button variant="outline" className="w-full" disabled>
                 {t("currentPlan")}
               </Button>
-            ) : (
-              <Link
-                href="/register"
-                className="inline-flex min-h-11 w-full items-center justify-center rounded-[var(--radius)] border border-border bg-card px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              >
-                {t("free.cta")}
-              </Link>
-            )}
+            ) : currentTier === null ? (
+              // Only visitors without an account have something to sign up for.
+              <Button asChild variant="outline" className="w-full">
+                <Link href="/register">{t("free.signUp")}</Link>
+              </Button>
+            ) : null}
           </PlanCard>
 
           {/* Paid tiers */}
@@ -216,7 +230,9 @@ export function PricingClient() {
                     <Button
                       variant="outline"
                       className="w-full"
-                      onClick={manage}
+                      onClick={() => void manage()}
+                      disabled={busyTier !== null}
+                      aria-busy={busyTier === "manage"}
                     >
                       {t("manage")}
                     </Button>
@@ -224,11 +240,12 @@ export function PricingClient() {
                 ) : (
                   <Button
                     className="w-full"
-                    disabled={busy}
-                    onClick={() => upgrade(tier)}
+                    disabled={busyTier !== null}
+                    aria-busy={busy}
+                    onClick={() => void upgrade(tier)}
                   >
                     {busy && (
-                      <Loader2 className="me-2 h-4 w-4 animate-spin" aria-hidden />
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                     )}
                     {t(`${tier}.cta`)}
                   </Button>

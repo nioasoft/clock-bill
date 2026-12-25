@@ -6,9 +6,7 @@ import { Link } from "@/src/i18n/navigation";
 import { CheckCircle2 } from "lucide-react";
 import { authClient } from "@/lib/auth/client";
 import { useAuthErrorMessage } from "@/lib/auth/error-messages";
-import { BrandMark } from "@/components/brand-mark";
-import { LocaleSwitcher } from "@/components/locale-switcher";
-import { PublicAccessibilityLink } from "@/components/public-accessibility-link";
+import { AuthShell } from "@/components/auth/auth-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -47,25 +45,7 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <main id="main-content" tabIndex={-1} className="flex min-h-screen items-center justify-center bg-surface px-4">
-      <LocaleSwitcher isCollapsed className="fixed top-4 end-4 z-50" />
-      <div className="w-full max-w-md">
-        <div className="bg-card rounded-[var(--radius-card)] border border-border p-8">
-          <div className="text-center mb-8">
-            <div className="inline-flex items-center gap-3 mb-6">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary">
-                <BrandMark className="h-6 w-6 text-primary-foreground" />
-              </div>
-              <span className="text-2xl font-display font-bold text-foreground">{t("common.appName")}</span>
-            </div>
-            <h1 className="text-3xl font-display font-bold tracking-tight text-foreground">
-              {t("forgot.title")}
-            </h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t("forgot.subtitle")}
-            </p>
-          </div>
-
+    <AuthShell title={t("forgot.title")} subtitle={t("forgot.subtitle")}>
           {success ? (
             <div className="space-y-6">
               <div className="rounded-[var(--radius)] bg-accent/5 border border-accent/20 p-6" role="status">
@@ -94,6 +74,8 @@ export default function ForgotPasswordPage() {
                   type="email"
                   autoComplete="email"
                   inputMode="email"
+                  dir="ltr"
+                  className="rtl:text-right"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -125,11 +107,6 @@ export default function ForgotPasswordPage() {
               </div>
             </form>
           )}
-          <p className="mt-6 text-center text-xs text-muted-foreground">
-            <PublicAccessibilityLink className="hover:text-foreground" />
-          </p>
-        </div>
-      </div>
-    </main>
+    </AuthShell>
   );
 }

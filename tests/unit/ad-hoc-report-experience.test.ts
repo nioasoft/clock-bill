@@ -14,14 +14,18 @@ function run(): void {
   const tab = source("AdHocReportTab.tsx");
   const pdf = source("PdfReportContent.tsx");
 
+  const filters = source("ReportFiltersCard.tsx");
+  const results = source("ReportResults.tsx");
+  const screen = [tab, filters, results, source("ReportPresetDialogs.tsx")].join("\n");
+
   assert(
-    tab.includes('aria-controls="ad-hoc-report-filters"') &&
-      tab.includes("aria-expanded={showFilters}") &&
+    filters.includes('aria-controls="ad-hoc-report-filters"') &&
+      filters.includes("aria-expanded={open}") &&
       tab.includes("setShowFilters(false)"),
     "Filters must disclose accessibly and collapse after a successful generation"
   );
   assert(
-    tab.includes('role="status"') && tab.includes("reportLoading") && tab.includes("animate-pulse"),
+    tab.includes('role="status"') && tab.includes("reportLoading") && tab.includes("<Skeleton"),
     "Report generation must expose a layout-preserving loading state"
   );
   assert(
@@ -29,12 +33,12 @@ function run(): void {
     "Report errors must be announced and offer a direct retry"
   );
   assert(
-    tab.includes('className="space-y-3 sm:hidden"') &&
-      tab.includes('className="hidden overflow-x-auto sm:block"'),
+    results.includes("md:hidden") && results.includes('className="hidden overflow-x-auto md:block"'),
     "Detailed report entries must render as mobile cards and a desktop table"
   );
-  assert(tab.includes("min-h-[44px]"), "Report controls must preserve 44px interaction targets");
-  assert(!tab.includes("hover:transition-all"), "Report cards must transition explicit properties only");
+  assert(!results.includes("{row.pricingModel}"), "Internal pricing codes must not reach the screen");
+  assert(!/<button/.test(screen), "Report controls must use the shared 44px Button");
+  assert(!screen.includes("transition-all"), "Report cards must transition explicit properties only");
 
   assert(
     tab.includes("printPdfContent(") &&

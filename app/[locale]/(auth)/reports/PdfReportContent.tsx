@@ -8,7 +8,7 @@ import type {
   ReportEntry,
   RateLabelSummary,
   UserProfile,
-} from "./AdHocReportTab";
+} from "./reportTypes";
 import type { ReportFilters } from "./reportsUrl";
 
 interface PdfReportContentProps {

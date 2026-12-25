@@ -1,11 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useTranslations, useLocale } from "next-intl";
-import { NextIntlClientProvider } from "next-intl";
-import { Link, getPathname } from "@/src/i18n/navigation";
-import { formatDuration as formatDurationLib, formatDate as formatDateLib } from "@/lib/format";
-import { formatCurrency as formatCurrencyLib } from "@/lib/currency";
+import { NextIntlClientProvider, useLocale, useTranslations } from "next-intl";
+import { FileDown, FileSpreadsheet, Share2 } from "lucide-react";
+import { getPathname } from "@/src/i18n/navigation";
 import { showSuccessToast, showErrorToast } from "@/lib/toast";
 import { resolveDocumentLocale, type DocumentLanguage } from "@/lib/document-language";
 import { useDocumentMessages } from "@/lib/document-messages";
@@ -21,172 +19,13 @@ import {
   toDateOnly,
   type ReportFilters,
 } from "./reportsUrl";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogClose,
-} from "@/components/ui/dialog";
-import { SimpleSelect } from "@/components/ui/simple-select";
-
-export interface UserProfile {
-  businessName: string | null;
-  logoUrl: string | null;
-  phone: string | null;
-  email: string | null;
-  address: string | null;
-  taxId: string | null;
-  defaultCurrency: string;
-  preferredPdfTemplate: string;
-  pdfPrimaryColor: string;
-  pdfAccentColor: string;
-}
-
-interface Project {
-  id: string;
-  name: string;
-  clientId: string;
-  clientName: string;
-}
-
-interface Client {
-  id: string;
-  name: string;
-  /** The client's document-language setting; null = "auto" (infer from currency). */
-  documentLanguage: string | null;
-  /** The client's billing currency (drives the auto document language). */
-  currency: string;
-}
-
-export interface ReportEntry {
-  id: string;
-  projectId: string;
-  projectName: string;
-  clientId: string;
-  clientName: string;
-  clientContactName: string | null;
-  clientEmail: string | null;
-  clientPhone: string | null;
-  clientAddress: string | null;
-  description: string;
-  duration: number;
-  date: string;
-  startTime: string | null;
-  endTime: string | null;
-  tags: string[];
-  notes: string | null;
-  isBillable: boolean;
-  pricingModel: string;
-  hourlyRate: number | null;
-  currency: string;
-  billingKind?: "hourly" | "item";
-  rateLabel?: string | null;
-  quantity?: number | null;
-  itemRef?: number | null;
-  unit?: string | null;
-  amount?: number;
-}
-
-interface ReportSummary {
-  totalMinutes: number;
-  totalHours: number;
-  totalEntries: number;
-  fixedAmounts: Record<string, number>;
-  totalAmounts: Record<string, number>;
-}
-
-interface FixedChargeEntry {
-  projectId: string;
-  projectName: string;
-  clientId: string;
-  clientName: string;
-  month: string;
-  amount: number;
-  currency: string;
-  type: "fixed_monthly" | "retainer";
-}
-
-interface ClientSummary {
-  clientId: string;
-  clientName: string;
-  clientContactName: string | null;
-  clientEmail: string | null;
-  clientPhone: string | null;
-  clientAddress: string | null;
-  totalMinutes: number;
-  totalHours: number;
-  totalAmounts: Record<string, number>;
-  entries: ReportEntry[];
-}
-
-interface ProjectSummary {
-  projectId: string;
-  projectName: string;
-  clientId: string;
-  clientName: string;
-  pricingModel: string;
-  hourlyRate: number | null;
-  currency: string;
-  totalMinutes: number;
-  totalHours: number;
-  totalAmount: number;
-  entries: ReportEntry[];
-}
-
-interface DateSummary {
-  date: string;
-  totalMinutes: number;
-  totalHours: number;
-  totalAmounts: Record<string, number>;
-  entryCount: number;
-  entries: ReportEntry[];
-}
-
-interface WeekSummary {
-  weekStart: string;
-  weekEnd: string;
-  totalMinutes: number;
-  totalHours: number;
-  totalAmounts: Record<string, number>;
-  entryCount: number;
-  entries: ReportEntry[];
-}
-
-export interface RateLabelSummary {
-  label: string;
-  kind: string;
-  currency: string;
-  totalMinutes: number;
-  totalQuantity: number;
-  totalAmount: number;
-  entryCount: number;
-}
-
-export interface ReportData {
-  entries: ReportEntry[];
-  fixedCharges: FixedChargeEntry[];
-  summary: ReportSummary;
-  byClient: ClientSummary[];
-  byProject: ProjectSummary[];
-  byDate?: DateSummary[];
-  byWeek?: WeekSummary[];
-  byRateLabel?: RateLabelSummary[];
-}
-
-type PdfTemplate = "modern" | "classic" | "bold" | "elegant" | "nature" | "ocean";
-
-interface ReportPreset {
-  id: string;
-  name: string;
-  clientId: string | null;
-  projectId: string | null;
-  startDate: string | null;
-  endDate: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
+import { DocumentLanguageToggle } from "./DocumentLanguageToggle";
+import { ReportFiltersCard } from "./ReportFiltersCard";
+import { ReportResults } from "./ReportResults";
+import { LoadPresetDialog, SavePresetDialog } from "./ReportPresetDialogs";
+import type { Client, PdfTemplate, Project, ReportData, ReportPreset, UserProfile } from "./reportTypes";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 
 /** The API returns preset dates as full ISO strings; date inputs need YYYY-MM-DD. */
 function normalizePresets(presets: ReportPreset[] | undefined): ReportPreset[] {
@@ -208,17 +47,16 @@ export default function AdHocReportTab({
   const locale = useLocale();
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [projectsLoading, setProjectsLoading] = useState(true);
   const [clients, setClients] = useState<Client[]>([]);
-  const [clientsLoading, setClientsLoading] = useState(true);
+  const [listsLoading, setListsLoading] = useState(true);
+  const [listsError, setListsError] = useState(false);
   const [reportData, setReportData] = useState<ReportData | null>(null);
   const [reportLoading, setReportLoading] = useState(false);
-  const [showFilters, setShowFilters] = useState(true);
+  // The report opens on this month by itself, so the form starts folded.
+  const [showFilters, setShowFilters] = useState(false);
   const [showSavePresetDialog, setShowSavePresetDialog] = useState(false);
   const [showLoadPresetDialog, setShowLoadPresetDialog] = useState(false);
   const [presets, setPresets] = useState<ReportPreset[]>([]);
-  const [presetsLoading, setPresetsLoading] = useState(false);
-  const [presetName, setPresetName] = useState("");
   // What the form shows. May differ from the report on screen until regenerated.
   const [filters, setFilters] = useState<ReportFilters>(() => linkedFilters ?? defaultReportFilters());
   // What the visible report was generated with. Everything derived from the
@@ -259,13 +97,10 @@ export default function AdHocReportTab({
   // request (one DB transaction) instead of four parallel fetches.
   useEffect(() => {
     const fetchInit = async () => {
-      setClientsLoading(true);
-      setProjectsLoading(true);
-      setPresetsLoading(true);
       try {
         const response = await fetch("/api/reports/init");
         const data = await response.json();
-        if (!data.success) return;
+        if (!data.success) throw new Error("reports init failed");
 
         if (data.profile) {
           setUserProfile({
@@ -287,10 +122,9 @@ export default function AdHocReportTab({
         setPresets(normalizePresets(data.presets));
       } catch (error) {
         console.error("Error loading reports init:", error);
+        setListsError(true);
       } finally {
-        setClientsLoading(false);
-        setProjectsLoading(false);
-        setPresetsLoading(false);
+        setListsLoading(false);
       }
     };
 
@@ -329,25 +163,21 @@ export default function AdHocReportTab({
 
   const generateReport = () => void runReport(filters);
 
-  // A shared link carries its filters in the URL: run them at once.
+  // Show a report on arrival: the shared link's filters, or this month so far.
   useEffect(() => {
-    if (linkedFilters) void runReport(linkedFilters);
+    void runReport(filters);
     // Mount-only: later filter edits must not re-run the link.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleSavePreset = async () => {
-    if (!presetName.trim()) {
-      showErrorToast(t("preset.nameRequired"));
-      return;
-    }
-
+  /** Resolves true when saved, so the dialog can close. */
+  const handleSavePreset = async (name: string): Promise<boolean> => {
     try {
       const response = await fetch("/api/reports/presets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: presetName.trim(),
+          name,
           clientId: filters.clientId || null,
           projectId: filters.projectId || null,
           startDate: filters.startDate || null,
@@ -359,8 +189,6 @@ export default function AdHocReportTab({
 
       if (data.success) {
         showSuccessToast(t("preset.saved"));
-        setPresetName("");
-        setShowSavePresetDialog(false);
 
         // Refresh presets list
         const presetsResponse = await fetch("/api/reports/presets");
@@ -368,6 +196,7 @@ export default function AdHocReportTab({
         if (presetsData.success) {
           setPresets(normalizePresets(presetsData.presets));
         }
+        return true;
       } else {
         showErrorToast(apiError(data, t("preset.saveError")));
       }
@@ -375,6 +204,7 @@ export default function AdHocReportTab({
       console.error("Error saving preset:", error);
       showErrorToast(t("preset.saveError"));
     }
+    return false;
   };
 
   const handleLoadPreset = async (preset: ReportPreset) => {
@@ -417,31 +247,6 @@ export default function AdHocReportTab({
       showErrorToast(t("preset.deleteError"));
     }
   };
-
-  const handleClientChange = (clientId: string) => {
-    setFilters({ ...filters, clientId, projectId: "" }); // Reset project when client changes
-  };
-
-  const getFilteredProjects = () => {
-    if (!filters.clientId) return projects;
-    return projects.filter((p) => p.clientId === filters.clientId);
-  };
-
-  // Locale-aware duration ("2 שע׳ 30 דק׳" / "2h 30m").
-  const formatDuration = (minutes: number) => formatDurationLib(minutes, locale);
-
-  // Item count ("3 יח׳" / "3 items") vs an hours measure for the by-label breakdown.
-  const formatMeasure = (row: RateLabelSummary): string =>
-    row.kind === "item"
-      ? t("units.items", { count: row.totalQuantity })
-      : t("units.hoursMeasure", { hours: (row.totalMinutes / 60).toFixed(1) });
-
-  // Locale-aware currency (grouping + symbol placement per locale).
-  const formatCurrency = (amount: number, currency: string) =>
-    formatCurrencyLib(amount, currency, locale);
-
-  // Locale-aware short date for tables/labels.
-  const formatDate = (date: string | Date) => formatDateLib(date, undefined, locale);
 
   const handleExportPdf = () => {
     // Guard: the print routine clones `#pdf-content`, which only renders once
@@ -531,843 +336,105 @@ export default function AdHocReportTab({
       showErrorToast(t("share.error"));
     }
   };
+
   return (
     <>
-        {/* Filters Section */}
-        <div className="mb-8 rounded-[var(--radius-card)] border border-border bg-card p-4 sm:p-5">
-          <div className="flex items-center justify-between mb-4">
-            <div className="min-w-0">
-              <h2 className="font-display font-bold text-lg">{t("filters.title")}</h2>
-              {!showFilters && (
-                <p className="mt-1 truncate text-sm text-muted-foreground">
-                  {filters.clientId
-                    ? clients.find((client) => client.id === filters.clientId)?.name
-                    : t("filters.allClients")}
-                  {" · "}
-                  {t("summary.periodRange", { start: filters.startDate, end: filters.endDate })}
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowFilters(!showFilters)}
-              aria-expanded={showFilters}
-              aria-controls="ad-hoc-report-filters"
-              className="min-h-[44px] shrink-0 rounded-[var(--radius)] px-4 py-2 text-sm font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {showFilters ? t("filters.hide") : t("filters.show")}
-            </button>
-          </div>
+      <ReportFiltersCard
+        filters={filters}
+        clients={clients}
+        projects={projects}
+        loadingLists={listsLoading}
+        listsError={listsError}
+        open={showFilters}
+        onOpenChange={setShowFilters}
+        showWorkTimes={showWorkTimes}
+        onShowWorkTimesChange={setShowWorkTimes}
+        onChange={setFilters}
+        generating={reportLoading}
+        onGenerate={(next) => {
+          setFilters(next);
+          void runReport(next);
+        }}
+        hasPresets={presets.length > 0}
+        onLoadPreset={() => setShowLoadPresetDialog(true)}
+        onSavePreset={() => setShowSavePresetDialog(true)}
+      />
 
-          {showFilters && (
-            <div id="ad-hoc-report-filters" className="space-y-4 border-t border-border pt-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {/* Start date */}
-                <div>
-                  <label htmlFor="reportStartDate" className="block text-sm font-medium text-foreground mb-1">{t("filters.startDate")}</label>
-                  <input
-                    type="date"
-                    id="reportStartDate"
-                    value={filters.startDate}
-                    onChange={(e) => setFilters({ ...filters, startDate: e.target.value })}
-                    className="block min-h-[44px] w-full rounded-[var(--radius)] border border-border bg-background px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-                  />
-                </div>
-
-                {/* End date */}
-                <div>
-                  <label htmlFor="reportEndDate" className="block text-sm font-medium text-foreground mb-1">{t("filters.endDate")}</label>
-                  <input
-                    type="date"
-                    id="reportEndDate"
-                    value={filters.endDate}
-                    onChange={(e) => setFilters({ ...filters, endDate: e.target.value })}
-                    className="block min-h-[44px] w-full rounded-[var(--radius)] border border-border bg-background px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-                  />
-                </div>
-
-                {/* Client */}
-                <div>
-                  <label htmlFor="reportClient" className="block text-sm font-medium text-foreground mb-1">{t("filters.client")}</label>
-                  <SimpleSelect
-                    id="reportClient"
-                    value={filters.clientId}
-                    onChange={(v) => handleClientChange(v)}
-                    disabled={clientsLoading}
-                    options={[
-                      { value: "", label: t("filters.allClients") },
-                      ...clients.map((client) => ({ value: client.id, label: client.name })),
-                    ]}
-                  />
-                </div>
-
-                {/* Project */}
-                <div>
-                  <label htmlFor="reportProject" className="block text-sm font-medium text-foreground mb-1">{t("filters.project")}</label>
-                  <SimpleSelect
-                    id="reportProject"
-                    value={filters.projectId}
-                    onChange={(v) => setFilters({ ...filters, projectId: v })}
-                    disabled={projectsLoading || !filters.clientId}
-                    options={[
-                      { value: "", label: t("filters.allProjects") },
-                      ...getFilteredProjects().map((project) => ({ value: project.id, label: project.name })),
-                    ]}
-                  />
-                </div>
-              </div>
-
-              {/* Toggles */}
-              <div className="flex flex-col gap-3 border-t border-border pt-4">
-                <label className="flex min-h-[44px] cursor-pointer items-start gap-3 rounded-[var(--radius)] py-1 text-sm font-medium">
-                  <input
-                    type="checkbox"
-                    checked={filters.includeFixedCharges}
-                    onChange={(e) => setFilters({ ...filters, includeFixedCharges: e.target.checked })}
-                    className="mt-0.5 h-5 w-5 shrink-0 rounded border-border accent-primary"
-                  />
-                  <span>
-                    {t("filters.includeFixed")}
-                    <span className="block text-xs font-normal text-muted-foreground">{t("filters.includeFixedHint")}</span>
-                  </span>
-                </label>
-                <label className="flex min-h-[44px] cursor-pointer items-start gap-3 rounded-[var(--radius)] py-1 text-sm font-medium">
-                  <input
-                    type="checkbox"
-                    checked={showWorkTimes}
-                    onChange={(e) => setShowWorkTimes(e.target.checked)}
-                    className="mt-0.5 h-5 w-5 shrink-0 rounded border-border accent-primary"
-                  />
-                  <span>
-                    {t("filters.showWorkTimes")}
-                    <span className="block text-xs font-normal text-muted-foreground">{t("filters.showWorkTimesHint")}</span>
-                  </span>
-                </label>
-              </div>
-
-              {/* Actions */}
-              <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-                <button
-                  type="button"
-                  onClick={generateReport}
-                  disabled={reportLoading}
-                  className="min-h-[44px] rounded-[var(--radius)] bg-primary px-5 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {reportLoading ? t("report.generating") : t("report.generate")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowLoadPresetDialog(true)}
-                  disabled={presetsLoading || presets.length === 0}
-                  className="min-h-[44px] rounded-[var(--radius)] border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
-                  title={presets.length === 0 ? t("preset.noneSaved") : t("preset.load")}
-                >
-                  {t("preset.load")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowSavePresetDialog(true)}
-                  className="min-h-[44px] rounded-[var(--radius)] border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-surface"
-                  title={t("preset.save")}
-                >
-                  {t("preset.save")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilters(defaultReportFilters())}
-                  className="min-h-[44px] rounded-[var(--radius)] px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-surface hover:text-foreground"
-                >
-                  {t("filters.clear")}
-                </button>
-              </div>
-            </div>
-          )}
+      {error && (
+        <div role="alert" className="mb-6 flex flex-col gap-3 rounded-[var(--radius-card)] border border-destructive/40 bg-destructive/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-destructive">{error}</p>
+          <Button variant="outline" onClick={generateReport} disabled={reportLoading} className="shrink-0">
+            {t("report.generate")}
+          </Button>
         </div>
+      )}
 
-        {/* Error Message */}
-        {error && (
-          <div role="alert" className="mb-6 flex flex-col gap-3 rounded-[var(--radius-card)] border border-destructive/40 bg-destructive/10 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-destructive">{error}</p>
-            <button
-              type="button"
-              onClick={generateReport}
-              disabled={reportLoading}
-              className="min-h-[44px] shrink-0 rounded-[var(--radius)] border border-destructive/40 px-4 py-2 text-sm font-semibold text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
-            >
-              {t("report.generate")}
-            </button>
-          </div>
-        )}
+      {reportLoading && (
+        <div role="status" aria-live="polite" aria-atomic="true" className="space-y-4">
+          <span className="sr-only">{t("report.generating")}</span>
+          <Skeleton className="h-20 w-full rounded-[var(--radius-card)]" />
+          <Skeleton className="h-64 w-full rounded-[var(--radius-card)]" />
+        </div>
+      )}
 
-        {reportLoading && (
-          <div role="status" aria-live="polite" aria-atomic="true" className="space-y-4">
-            <span className="sr-only">{t("report.generating")}</span>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-5" aria-hidden="true">
-              {[0, 1, 2, 3, 4].map((item) => (
-                <div key={item} className="h-28 animate-pulse rounded-[var(--radius-card)] border border-border bg-surface" />
-              ))}
-            </div>
-            <div className="h-48 animate-pulse rounded-[var(--radius-card)] border border-border bg-surface" aria-hidden="true" />
-          </div>
-        )}
-
-        {/* Report Results */}
-        {reportData && !reportLoading && (
-          <div className="space-y-6">
-            {!sameReportFilters(filters, reportFilters) && <StaleReportNotice onRegenerate={generateReport} />}
-            {/* Export Buttons */}
-            <div className="flex flex-wrap items-center justify-between gap-3 no-print">
-              {/* Document-language toggle: which language the printed PDF /
-                  Excel render in (client language, with manual He/En override). */}
-              <div
-                role="group"
-                aria-label={t("documentLanguageToggle")}
-                className="flex items-center gap-2"
-              >
-                <span className="text-sm text-muted-foreground">{t("documentLanguageToggle")}</span>
-                <div className="flex items-center gap-1 rounded-[var(--radius)] border border-border p-1">
-                  <button
-                    type="button"
-                    onClick={() => setDocLangOverride("he")}
-                    aria-pressed={docLocale === "he"}
-                    className={`min-h-11 rounded-[var(--radius)] px-3 py-2 text-sm font-medium transition-colors ${
-                      docLocale === "he"
-                        ? "bg-primary text-primary-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {t("documentLanguageHe")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDocLangOverride("en")}
-                    aria-pressed={docLocale === "en"}
-                    className={`min-h-11 rounded-[var(--radius)] px-3 py-2 text-sm font-medium transition-colors ${
-                      docLocale === "en"
-                        ? "bg-primary text-primary-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {t("documentLanguageEn")}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:gap-3">
-              <button
-                type="button"
-                onClick={handleShareReport}
-                className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-[var(--radius)] bg-accent px-4 py-2.5 text-sm font-semibold text-accent-foreground transition-colors hover:bg-accent/90 sm:flex-none"
-                title={t("share.copyTooltip")}
-              >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
-                </svg>
+      {reportData && !reportLoading && (
+        <div className="space-y-5">
+          {!sameReportFilters(filters, reportFilters) && <StaleReportNotice onRegenerate={generateReport} />}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Which language the printed PDF / Excel render in (the client's, unless overridden here). */}
+            <DocumentLanguageToggle value={docLocale} onChange={setDocLangOverride} />
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              <Button variant="outline" className="flex-1 sm:flex-none" onClick={() => void handleShareReport()} title={t("share.copyTooltip")}>
+                <Share2 className="h-4 w-4" aria-hidden="true" />
                 {t("share.button")}
-              </button>
-              <button
-                type="button"
-                onClick={handleExportExcel}
-                className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-[var(--radius)] bg-secondary px-4 py-2.5 text-sm font-semibold text-secondary-foreground transition-colors hover:bg-secondary/80 sm:flex-none"
-              >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
+              </Button>
+              <Button variant="outline" className="flex-1 sm:flex-none" onClick={() => void handleExportExcel()}>
+                <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
                 {t("excel.button")}
-              </button>
-              <button
-                type="button"
-                onClick={handleExportPdf}
-                disabled={!docMessages}
-                className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-[var(--radius)] bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
-              >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
+              </Button>
+              <Button className="flex-1 sm:flex-none" onClick={handleExportPdf} disabled={!docMessages}>
+                <FileDown className="h-4 w-4" aria-hidden="true" />
                 {t("pdf.button")}
-              </button>
-              </div>
+              </Button>
             </div>
-
-            {/* Printable report subtree — rendered under a nested provider in
-                the CLIENT's document language (own useTranslations/useLocale).
-                Cloned to <body> by the print routine. Gated on docMessages so the
-                subtree is mounted before window.print() runs. */}
-            {docMessages && (
-              <NextIntlClientProvider locale={docLocale} messages={docMessages}>
-                <PdfReportContent
-                  report={reportData}
-                  userProfile={userProfile}
-                  filters={reportFilters}
-                  showWorkTimes={showWorkTimes}
-                />
-              </NextIntlClientProvider>
-            )}
-
-            {/* Summary Cards */}
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-5 md:gap-4">
-              <div className="rounded-[var(--radius-card)] border border-accent/25 bg-accent/5 p-6">
-                <h3 className="text-xs uppercase tracking-widest text-muted-foreground mb-2">
-                  {t("summary.totalHours")}
-                </h3>
-                <p className="font-mono text-2xl font-bold tabular-nums">
-                  {t("summary.hoursValue", { hours: reportData.summary.totalHours.toFixed(1) })}
-                </p>
-              </div>
-              <div className="rounded-[var(--radius-card)] border border-secondary/25 bg-secondary/5 p-6">
-                <h3 className="text-xs uppercase tracking-widest text-muted-foreground mb-2">
-                  {t("summary.totalEntries")}
-                </h3>
-                <p className="font-mono text-2xl font-bold tabular-nums">
-                  {reportData.summary.totalEntries}
-                </p>
-              </div>
-              <div className="rounded-[var(--radius-card)] border border-primary/25 bg-primary/5 p-6">
-                <h3 className="text-xs uppercase tracking-widest text-muted-foreground mb-2">
-                  {t("summary.totalAmount")}
-                </h3>
-                {Object.keys(reportData.summary.totalAmounts).length > 0 ? (
-                  <div className="space-y-1">
-                    {Object.entries(reportData.summary.totalAmounts).map(
-                      ([currency, amount]) => (
-                        <p
-                          key={currency}
-                          className="font-mono text-2xl font-bold tabular-nums"
-                        >
-                          {formatCurrency(amount, currency)}
-                        </p>
-                      )
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-lg text-muted-foreground">{t("summary.notAvailable")}</p>
-                )}
-              </div>
-              <div className="rounded-[var(--radius-card)] border border-accent/25 bg-accent/5 p-6">
-                <h3 className="text-xs uppercase tracking-widest text-muted-foreground mb-2">
-                  {t("sections.fixedCharges")}
-                </h3>
-                {Object.keys(reportData.summary.fixedAmounts || {}).length > 0 ? (
-                  <div className="space-y-1">
-                    {Object.entries(reportData.summary.fixedAmounts).map(
-                      ([currency, amount]) => (
-                        <p
-                          key={currency}
-                          className="font-mono text-2xl font-bold tabular-nums"
-                        >
-                          {formatCurrency(amount, currency)}
-                        </p>
-                      )
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-lg text-muted-foreground">0.00</p>
-                )}
-              </div>
-              <div className="col-span-2 rounded-[var(--radius-card)] border border-success/25 bg-success/5 p-6 md:col-span-1">
-                <h3 className="text-xs uppercase tracking-widest text-muted-foreground mb-2">
-                  {t("summary.period")}
-                </h3>
-                <p className="text-lg font-semibold">
-                  {t("summary.periodRange", { start: reportFilters.startDate, end: reportFilters.endDate })}
-                </p>
-              </div>
-            </div>
-
-            {/* By Client Summary */}
-            {reportData.byClient.length > 0 && (
-              <div className="bg-card border border-border/50 rounded-[var(--radius-card)] p-6">
-                <h3 className="font-display text-lg font-bold mb-4">{t("sections.byClient")}</h3>
-                <div className="space-y-3">
-                  {reportData.byClient.map((client) => (
-                    <div
-                      key={client.clientId}
-                      className="flex flex-col gap-2 rounded-[var(--radius)] border border-border/30 bg-surface/50 p-3 transition-colors hover:bg-surface sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="flex-1">
-                        <p className="font-medium"><bdi>{client.clientName}</bdi></p>
-                        <p className="text-sm text-muted-foreground">
-                          {t("summary.recordCount", { count: client.entries.length })}
-                        </p>
-                      </div>
-                      <div className="text-start sm:text-end">
-                        <p className="font-mono text-lg font-semibold">
-                          {formatDuration(client.totalMinutes)}
-                        </p>
-                        {Object.keys(client.totalAmounts).length > 0 && (
-                          <p className="text-sm text-muted-foreground">
-                            {Object.entries(client.totalAmounts)
-                              .map(([currency, amount]) =>
-                                formatCurrency(amount, currency)
-                              )
-                              .join(" + ")}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* By Project Summary */}
-            {reportData.byProject.length > 0 && (
-              <div className="bg-card border border-border/50 rounded-[var(--radius-card)] p-6">
-                <h3 className="font-display text-lg font-bold mb-4">{t("sections.byProject")}</h3>
-                <div className="space-y-3">
-                  {reportData.byProject.map((project) => (
-                    <div
-                      key={project.projectId}
-                      className="flex flex-col gap-2 rounded-[var(--radius)] border border-border/30 bg-surface/50 p-3 transition-colors hover:bg-surface sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="flex-1">
-                        <p className="font-medium"><bdi>{project.projectName || t("report.retainer")}</bdi></p>
-                        <p className="text-sm text-muted-foreground">
-                          <bdi>{project.clientName}</bdi> • {project.pricingModel}
-                        </p>
-                        {project.hourlyRate && (
-                          <p className="text-sm text-muted-foreground">
-                            {t("report.perHour", { amount: formatCurrency(project.hourlyRate, project.currency) })}
-                          </p>
-                        )}
-                      </div>
-                      <div className="text-start sm:text-end">
-                        <p className="font-mono text-lg font-semibold">
-                          {formatDuration(project.totalMinutes)}
-                        </p>
-                        <p className="text-sm text-muted-foreground">
-                          {t("summary.recordCount", { count: project.entries.length })}
-                        </p>
-                        {project.totalAmount > 0 && (
-                          <p className="text-sm font-medium">
-                            {formatCurrency(project.totalAmount, project.currency)}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* By Rate Label Summary (breakdown by work-type / item) */}
-            {reportData.byRateLabel && reportData.byRateLabel.length > 0 && (
-              <div className="bg-card border border-border/50 rounded-[var(--radius-card)] p-6">
-                <h3 className="font-display text-lg font-bold mb-4">{t("sections.byLabel")}</h3>
-                <div className="space-y-3">
-                  {reportData.byRateLabel.map((row, index) => (
-                    <div
-                      key={`${row.label}-${row.currency}-${index}`}
-                      className="flex flex-col gap-2 rounded-[var(--radius)] border border-border/30 bg-surface/50 p-3 transition-colors hover:bg-surface sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="flex-1">
-                        <p className="font-medium">
-                          <bdi>{row.label}</bdi>
-                          <span className="ms-2 text-xs text-muted-foreground">
-                            {row.kind === "item" ? t("kind.item") : t("kind.hours")}
-                          </span>
-                        </p>
-                        <p className="text-sm text-muted-foreground">{t("summary.recordCount", { count: row.entryCount })}</p>
-                      </div>
-                      <div className="text-start sm:text-end">
-                        <p className="font-mono text-lg font-semibold">{formatMeasure(row)}</p>
-                        <p className="text-sm text-muted-foreground">
-                          {formatCurrency(row.totalAmount, row.currency)}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {reportData.fixedCharges && reportData.fixedCharges.length > 0 && (
-              <div className="bg-card border border-border/50 rounded-[var(--radius-card)] p-6">
-                <h3 className="font-display text-lg font-bold mb-4">{t("sections.fixedCharges")}</h3>
-                <div className="space-y-3">
-                  {reportData.fixedCharges.map((line, index) => (
-                    <div
-                      key={`${line.projectId}-${line.month}-${index}`}
-                      className="flex flex-col gap-2 rounded-[var(--radius)] border border-border/30 bg-surface/50 p-3 transition-colors hover:bg-surface sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="flex-1">
-                        <p className="font-medium"><bdi>{line.projectName || t("report.retainer")}</bdi></p>
-                        <p className="text-sm text-muted-foreground">
-                          <bdi>{line.clientName}</bdi> • {line.month}
-                        </p>
-                      </div>
-                      <div className="text-start sm:text-end">
-                        <p className="font-mono text-lg font-semibold">
-                          {formatCurrency(line.amount, line.currency)}
-                        </p>
-                        <p className="text-sm text-muted-foreground">{t(line.type === "retainer" ? "report.retainer" : "report.fixedMonthly")}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* By Date Summary (Daily Breakdown) */}
-            {reportData.byDate && reportData.byDate.length > 0 && (
-              <div className="bg-card border border-border/50 rounded-[var(--radius-card)] p-6">
-                <h3 className="font-display text-lg font-bold mb-4">{t("sections.byDate")}</h3>
-                <div className="space-y-2">
-                  {reportData.byDate.map((dateSummary) => (
-                    <div
-                      key={dateSummary.date}
-                      className="flex flex-col gap-2 rounded-[var(--radius)] border border-border/30 bg-surface/50 p-3 transition-colors hover:bg-surface sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="flex-1">
-                        <p className="font-medium">{formatDate(dateSummary.date)}</p>
-                        <p className="text-sm text-muted-foreground">
-                          {t("summary.recordCount", { count: dateSummary.entryCount })}
-                        </p>
-                      </div>
-                      <div className="text-start sm:text-end">
-                        <p className="font-mono text-lg font-semibold">
-                          {formatDuration(dateSummary.totalMinutes)}
-                        </p>
-                        {Object.keys(dateSummary.totalAmounts).length > 0 && (
-                          <p className="text-sm text-muted-foreground">
-                            {Object.entries(dateSummary.totalAmounts)
-                              .map(([currency, amount]) =>
-                                formatCurrency(amount, currency)
-                              )
-                              .join(" + ")}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* By Week Summary (Weekly Breakdown) */}
-            {reportData.byWeek && reportData.byWeek.length > 0 && (
-              <div className="bg-card border border-border/50 rounded-[var(--radius-card)] p-6">
-                <h3 className="font-display text-lg font-bold mb-4">{t("sections.byWeek")}</h3>
-                <div className="space-y-2">
-                  {reportData.byWeek.map((weekSummary) => (
-                    <div
-                      key={weekSummary.weekStart}
-                      className="flex flex-col gap-2 rounded-[var(--radius)] border border-border/30 bg-surface/50 p-3 transition-colors hover:bg-surface sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="flex-1">
-                        <p className="font-medium">
-                          {t("summary.weekRange", { start: weekSummary.weekStart, end: weekSummary.weekEnd })}
-                        </p>
-                        <p className="text-sm text-muted-foreground">
-                          {t("summary.recordCount", { count: weekSummary.entryCount })}
-                        </p>
-                      </div>
-                      <div className="text-start sm:text-end">
-                        <p className="font-mono text-lg font-semibold">
-                          {formatDuration(weekSummary.totalMinutes)}
-                        </p>
-                        {Object.keys(weekSummary.totalAmounts).length > 0 && (
-                          <p className="text-sm text-muted-foreground">
-                            {Object.entries(weekSummary.totalAmounts)
-                              .map(([currency, amount]) =>
-                                formatCurrency(amount, currency)
-                              )
-                              .join(" + ")}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Detailed Entries Table */}
-            {reportData.entries.length > 0 && (
-              <div className="bg-card border border-border/50 rounded-[var(--radius-card)] overflow-hidden">
-                <div className="p-6 border-b border-border">
-                  <h3 className="font-display text-lg font-bold">{t("sections.detailedEntries")}</h3>
-                </div>
-                <div className="space-y-3 sm:hidden">
-                  {reportData.entries.map((entry) => (
-                    <article key={entry.id} className="rounded-[var(--radius)] border border-border/40 bg-surface/50 p-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="font-medium text-foreground"><bdi>{entry.description}</bdi></p>
-                          <p className="mt-1 text-sm text-muted-foreground">
-                            <bdi>{entry.clientName}</bdi> · <bdi>{entry.projectName}</bdi>
-                          </p>
-                        </div>
-                        <p className="shrink-0 font-mono text-sm font-semibold tabular-nums">
-                          <bdi>
-                            {entry.billingKind === "item"
-                              ? (entry.unit
-                                  ? t("units.itemsWithUnit", { count: entry.quantity ?? 0, unit: entry.unit })
-                                  : t("units.items", { count: entry.quantity ?? 0 }))
-                              : formatDuration(entry.duration)}
-                          </bdi>
-                        </p>
-                      </div>
-                      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                        <bdi>{formatDate(entry.date)}</bdi>
-                        {entry.rateLabel && <bdi>{entry.rateLabel}</bdi>}
-                        {entry.billingKind === "item" && entry.itemRef != null && (
-                          <span className="font-mono tabular-nums">{t("units.ref", { ref: entry.itemRef })}</span>
-                        )}
-                      </div>
-                      {entry.notes && <p className="mt-3 text-sm text-muted-foreground"><bdi>{entry.notes}</bdi></p>}
-                    </article>
-                  ))}
-                </div>
-                <div className="hidden overflow-x-auto sm:block">
-                  <table className="w-full">
-                    <thead className="bg-surface">
-                      <tr>
-                        <th className="px-6 py-3 text-start text-xs uppercase tracking-wider font-semibold text-muted-foreground">
-                          {t("columns.date")}
-                        </th>
-                        <th className="px-6 py-3 text-start text-xs uppercase tracking-wider font-semibold text-muted-foreground">
-                          {t("columns.client")}
-                        </th>
-                        <th className="px-6 py-3 text-start text-xs uppercase tracking-wider font-semibold text-muted-foreground">
-                          {t("columns.project")}
-                        </th>
-                        <th className="px-6 py-3 text-start text-xs uppercase tracking-wider font-semibold text-muted-foreground">
-                          {t("columns.description")}
-                        </th>
-                        <th className="px-6 py-3 text-start text-xs uppercase tracking-wider font-semibold text-muted-foreground">
-                          {t("columns.duration")}
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {reportData.entries.map((entry, index) => (
-                        <tr key={entry.id} className={`hover:bg-surface transition-colors ${index % 2 === 0 ? '' : 'even:bg-surface/50'}`}>
-                          <td className="px-6 py-4 text-sm">{formatDate(entry.date)}</td>
-                          <td className="px-6 py-4 text-sm">
-                            <bdi>{entry.clientName}</bdi>
-                          </td>
-                          <td className="px-6 py-4 text-sm">
-                            <bdi>{entry.projectName}</bdi>
-                          </td>
-                          <td className="px-6 py-4 text-sm">
-                            <bdi>{entry.description}</bdi>
-                            {entry.notes && (
-                              <span className="ms-1 text-xs text-muted-foreground">(<bdi>{entry.notes}</bdi>)</span>
-                            )}
-                            {entry.rateLabel && (
-                              <span className="ms-2 text-xs text-muted-foreground">· <bdi>{entry.rateLabel}</bdi></span>
-                            )}
-                            {entry.billingKind === "item" && entry.itemRef != null && (
-                              <span className="ms-1 text-xs text-muted-foreground font-mono tabular-nums">· {t("units.ref", { ref: entry.itemRef })}</span>
-                            )}
-                          </td>
-                          <td className="px-6 py-4 text-sm font-mono font-semibold">
-                            {entry.billingKind === "item"
-                              ? (entry.unit
-                                  ? t("units.itemsWithUnit", { count: entry.quantity ?? 0, unit: entry.unit })
-                                  : t("units.items", { count: entry.quantity ?? 0 }))
-                              : formatDuration(entry.duration)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
-            {/* No Data Message */}
-            {reportData.entries.length === 0 && (!reportData.fixedCharges || reportData.fixedCharges.length === 0) && (
-              <div className="bg-card border rounded-[var(--radius-card)] p-12 text-center">
-                <p className="text-muted-foreground text-lg mb-4">
-                  {t("report.noEntries")}
-                </p>
-                <div className="flex gap-3 justify-center">
-                  <Link
-                    href="/entries"
-                    className="inline-flex min-h-[44px] items-center rounded-[var(--radius)] bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
-                  >
-                    {t("report.logTimeNow")}
-                  </Link>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* No Report Generated Yet */}
-        {!reportData && !reportLoading && (
-          <div className="bg-card border rounded-[var(--radius-card)] p-12 text-center">
-            <p className="text-muted-foreground text-lg mb-4">
-              {t("report.noReportYet")}
-            </p>
-            <button
-              type="button"
-              onClick={generateReport}
-              className="min-h-[44px] rounded-[var(--radius)] bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
-            >
-              {t("report.generate")}
-            </button>
-          </div>
-        )}
-      {/* Save Preset Dialog */}
-      <Dialog open={showSavePresetDialog} onOpenChange={(open) => { if (!open) { setShowSavePresetDialog(false); setPresetName(""); } }}>
-        <DialogContent className="p-0">
-          <div className="border-b p-6">
-            <DialogHeader>
-              <DialogTitle className="font-mono text-2xl font-bold tabular-nums">{t("preset.saveTitle")}</DialogTitle>
-              <DialogDescription>
-                {t("preset.saveDescription")}
-              </DialogDescription>
-            </DialogHeader>
           </div>
 
-          <div className="p-6 space-y-4">
-            <div>
-              <label htmlFor="report-preset-name" className="block text-sm font-medium mb-2">{t("preset.nameLabel")}</label>
-              <input
-                id="report-preset-name"
-                type="text"
-                value={presetName}
-                onChange={(e) => setPresetName(e.target.value)}
-                placeholder={t("preset.namePlaceholder")}
-                className="min-h-[44px] w-full rounded-[var(--radius)] border bg-background px-3 py-2"
-                autoFocus
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && presetName.trim()) {
-                    handleSavePreset();
-                  }
-                }}
+          {/* Printable report subtree — rendered under a nested provider in
+              the CLIENT's document language (own useTranslations/useLocale).
+              Cloned to <body> by the print routine. Gated on docMessages so the
+              subtree is mounted before window.print() runs. */}
+          {docMessages && (
+            <NextIntlClientProvider locale={docLocale} messages={docMessages}>
+              <PdfReportContent
+                report={reportData}
+                userProfile={userProfile}
+                filters={reportFilters}
+                showWorkTimes={showWorkTimes}
               />
-            </div>
+            </NextIntlClientProvider>
+          )}
 
-            <div className="bg-muted/50 rounded-[var(--radius)] p-4 space-y-2 text-sm">
-              <p className="font-medium">{t("preset.filterSettings")}</p>
-              <div className="grid grid-cols-2 gap-2 text-muted-foreground">
-                <div>{t("preset.startDateLabel")}</div>
-                <div className="text-end">{filters.startDate || t("preset.notSelected")}</div>
-                <div>{t("preset.endDateLabel")}</div>
-                <div className="text-end">{filters.endDate || t("preset.notSelected")}</div>
-                <div>{t("preset.clientLabel")}</div>
-                <div className="text-end">
-                  {filters.clientId
-                    ? clients.find((c) => c.id === filters.clientId)?.name || t("preset.notSelected")
-                    : t("filters.allClients")}
-                </div>
-                <div>{t("preset.projectLabel")}</div>
-                <div className="text-end">
-                  {filters.projectId
-                    ? projects.find((p) => p.id === filters.projectId)?.name || t("preset.notSelected")
-                    : t("filters.allProjects")}
-                </div>
-              </div>
-            </div>
-          </div>
+          <ReportResults report={reportData} />
+        </div>
+      )}
 
-          <div className="border-t p-6 flex gap-3">
-            <button
-              type="button"
-              onClick={handleSavePreset}
-              disabled={!presetName.trim()}
-              className="min-h-[44px] flex-1 rounded-[var(--radius)] bg-primary px-6 py-2 text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {t("actions.save")}
-            </button>
-            <DialogClose asChild>
-              <button
-                type="button"
-                className="min-h-[44px] rounded-[var(--radius)] border border-border px-6 py-2 transition-colors hover:bg-accent"
-              >
-                {t("actions.cancel")}
-              </button>
-            </DialogClose>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Load Preset Dialog */}
-      <Dialog open={showLoadPresetDialog} onOpenChange={(open) => { if (!open) setShowLoadPresetDialog(false); }}>
-        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto p-0">
-          <div className="sticky top-0 bg-card border-b p-6 z-10">
-            <DialogHeader>
-              <DialogTitle className="font-mono text-2xl font-bold tabular-nums">{t("preset.loadTitle")}</DialogTitle>
-              <DialogDescription>
-                {t("preset.loadDescription")}
-              </DialogDescription>
-            </DialogHeader>
-          </div>
-
-          <div className="p-6">
-            {presets.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground">
-                <p>{t("preset.noneSaved")}</p>
-                <p className="text-sm mt-2">{t("preset.noneSavedHint")}</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {presets.map((preset) => (
-                  <div
-                    key={preset.id}
-                    className="rounded-[var(--radius-card)] border p-4 transition-colors hover:border-primary/50"
-                  >
-                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="flex-1">
-                        <h3 className="font-semibold text-lg mb-2"><bdi>{preset.name}</bdi></h3>
-                        <div className="grid grid-cols-2 gap-2 text-sm text-muted-foreground">
-                          <div>{t("preset.startDateLabel")}</div>
-                          <div className="text-end">{preset.startDate || t("preset.notSelected")}</div>
-                          <div>{t("preset.endDateLabel")}</div>
-                          <div className="text-end">{preset.endDate || t("preset.notSelected")}</div>
-                          <div>{t("preset.clientLabel")}</div>
-                          <div className="text-end">
-                            {preset.clientId
-                              ? clients.find((c) => c.id === preset.clientId)?.name || t("preset.notSelected")
-                              : t("filters.allClients")}
-                          </div>
-                          <div>{t("preset.projectLabel")}</div>
-                          <div className="text-end">
-                            {preset.projectId
-                              ? projects.find((p) => p.id === preset.projectId)?.name || t("preset.notSelected")
-                              : t("filters.allProjects")}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex gap-2 sm:ms-4">
-                        <button
-                          type="button"
-                          onClick={() => handleLoadPreset(preset)}
-                          className="min-h-[44px] flex-1 rounded-[var(--radius)] bg-primary px-4 py-2 text-sm text-primary-foreground transition-colors hover:bg-primary/90"
-                        >
-                          {t("preset.loadAction")}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeletePreset(preset.id)}
-                          className="min-h-[44px] flex-1 rounded-[var(--radius)] bg-destructive px-4 py-2 text-sm text-destructive-foreground transition-colors hover:bg-destructive/90"
-                        >
-                          {t("preset.deleteAction")}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="sticky bottom-0 bg-card border-t p-6">
-            <DialogClose asChild>
-              <button
-                type="button"
-                className="min-h-[44px] w-full rounded-[var(--radius)] border border-border px-6 py-2 transition-colors hover:bg-accent"
-              >
-                {t("actions.close")}
-              </button>
-            </DialogClose>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <SavePresetDialog
+        open={showSavePresetDialog}
+        onOpenChange={setShowSavePresetDialog}
+        filters={filters}
+        clients={clients}
+        projects={projects}
+        onSave={handleSavePreset}
+      />
+      <LoadPresetDialog
+        open={showLoadPresetDialog}
+        onOpenChange={setShowLoadPresetDialog}
+        presets={presets}
+        clients={clients}
+        projects={projects}
+        onLoad={handleLoadPreset}
+        onDelete={handleDeletePreset}
+      />
     </>
   );
 }

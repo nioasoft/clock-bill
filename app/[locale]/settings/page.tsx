@@ -286,7 +286,9 @@ export default function SettingsPage() {
   const handleManageSubscription = async () => {
     setBillingError("");
     try {
-      await authClient.customer.portal();
+      // The client returns failures instead of throwing them.
+      const { error: portalError } = await authClient.customer.portal();
+      if (portalError) setBillingError(t("toasts.networkError"));
     } catch {
       setBillingError(t("toasts.networkError"));
     }

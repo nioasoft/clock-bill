@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { Button } from "@/components/ui/button";
+import { formatDate } from "@/lib/format";
 import { messageForError } from "@/lib/api-error";
 import {
   Dialog,
@@ -24,7 +26,7 @@ interface TaskDetailSheetProps {
   onChanged: () => void;
 }
 
-const rowLabelClass = "text-xs font-semibold uppercase tracking-widest text-muted-foreground";
+const rowLabelClass = "text-xs font-medium text-muted-foreground";
 
 export function TaskDetailSheet({ task, moveTask, onClose, onChanged }: TaskDetailSheetProps) {
   const tPriority = useTranslations("Tasks.priority");
@@ -32,6 +34,7 @@ export function TaskDetailSheet({ task, moveTask, onClose, onChanged }: TaskDeta
   const t = useTranslations("Tasks.detail");
   const tToasts = useTranslations("Tasks.toasts");
   const tRoot = useTranslations();
+  const locale = useLocale();
   const { runningTimerForTask } = useTimer();
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -87,9 +90,9 @@ export function TaskDetailSheet({ task, moveTask, onClose, onChanged }: TaskDeta
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent variant="sheet">
         <DialogHeader>
-          <DialogTitle>{task.title}</DialogTitle>
+          <DialogTitle><bdi>{task.title}</bdi></DialogTitle>
           <DialogDescription>
-            {task.clientName} · {task.projectName}
+            <bdi>{task.clientName}</bdi> · <bdi>{task.projectName}</bdi>
           </DialogDescription>
         </DialogHeader>
 
@@ -102,19 +105,15 @@ export function TaskDetailSheet({ task, moveTask, onClose, onChanged }: TaskDeta
 
           <div className="flex flex-wrap gap-2">
             {allowedTransitions(task.status).map((tr) => (
-              <button
+              <Button
                 key={tr.to}
-                type="button"
+                variant={tr.primary ? "default" : "outline"}
+                className="flex-1"
                 onClick={() => handleMove(tr.to)}
                 disabled={moving}
-                className={`min-h-[44px] flex-1 rounded-[var(--radius)] px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-50 ${
-                  tr.primary
-                    ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                    : "border border-border text-foreground hover:bg-muted"
-                }`}
               >
                 {tTransitions(tr.labelKey)}
-              </button>
+              </Button>
             ))}
           </div>
 
@@ -131,7 +130,7 @@ export function TaskDetailSheet({ task, moveTask, onClose, onChanged }: TaskDeta
             </div>
             <div>
               <p className={rowLabelClass}>{t("dueDateLabel")}</p>
-              <p className="mt-1 text-sm text-foreground">{task.dueDate ?? "—"}</p>
+              <p className="mt-1 text-sm text-foreground">{task.dueDate ? formatDate(task.dueDate, undefined, locale) : "—"}</p>
             </div>
             <div>
               <p className={rowLabelClass}>{t("tagsLabel")}</p>
@@ -163,40 +162,37 @@ export function TaskDetailSheet({ task, moveTask, onClose, onChanged }: TaskDeta
             <div className="rounded-[var(--radius)] border border-destructive/30 bg-destructive/10 p-4">
               <p className="text-sm text-foreground">{t("deleteConfirm")}</p>
               <div className="mt-3 flex justify-end gap-2">
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
                   onClick={() => setConfirmingDelete(false)}
                   disabled={deleting}
-                  className="min-h-[44px] rounded-[var(--radius)] border border-border px-4 py-2 text-sm text-foreground transition-colors hover:bg-muted disabled:opacity-50"
                 >
                   {t("cancel")}
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="destructive"
                   onClick={handleDelete}
                   disabled={deleting}
-                  className="min-h-[44px] rounded-[var(--radius)] bg-destructive px-4 py-2 text-sm text-destructive-foreground transition-colors hover:bg-destructive/90 disabled:opacity-50"
                 >
                   {deleting ? t("deleting") : t("deleteShort")}
-                </button>
+                </Button>
               </div>
             </div>
           ) : (
-            <div className="flex justify-end gap-3 border-t border-border pt-4">
-              <button
-                type="button"
+            <div className="flex justify-between gap-3 border-t border-border pt-4">
+              <Button
+                variant="ghost"
+                className="text-destructive hover:text-destructive"
                 onClick={() => setConfirmingDelete(true)}
-                className="min-h-[44px] rounded-[var(--radius)] border border-destructive/30 px-4 py-2 text-sm text-destructive transition-colors hover:bg-destructive/10"
               >
                 {t("delete")}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="outline"
                 onClick={() => setEditing(true)}
-                className="min-h-[44px] rounded-[var(--radius)] bg-primary px-6 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
               >
                 {t("edit")}
-              </button>
+              </Button>
             </div>
           )}
         </div>

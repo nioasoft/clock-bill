@@ -27,7 +27,7 @@ export default function GlobalError({
       <body>
         <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-destructive/5 via-primary/5 to-background p-4">
           <div className="max-w-2xl w-full">
-            <div className="text-center bg-card rounded-2xl shadow-xl p-8 md:p-12">
+            <div className="text-center bg-card rounded-2xl p-8 md:p-12">
               <div className="mb-6 flex justify-center">
                 <div className="relative">
                   <div className="w-24 h-24 bg-destructive/10 rounded-full flex items-center justify-center">
@@ -63,14 +63,14 @@ export default function GlobalError({
               <div className="flex flex-col sm:flex-row gap-3 justify-center">
                 <button
                   onClick={reset}
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors font-medium shadow-sm"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors font-medium"
                 >
                   <RefreshCw className="w-5 h-5" />
                   נסה שוב
                 </button>
                 <Link
                   href="/"
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-card text-muted-foreground rounded-lg hover:bg-muted/50 transition-colors font-medium border border-border shadow-sm"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-card text-muted-foreground rounded-lg hover:bg-muted/50 transition-colors font-medium border border-border"
                 >
                   <Home className="w-5 h-5" />
                   דף בית

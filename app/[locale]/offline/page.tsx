@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
-import { Link } from "@/src/i18n/navigation";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Offline");
@@ -21,12 +20,13 @@ export default async function OfflinePage() {
       <div className="mb-6 h-1 w-12 rounded-full bg-primary" aria-hidden="true" />
       <h1 className="text-balance font-display text-3xl font-bold text-foreground">{t("title")}</h1>
       <p className="mt-3 max-w-sm text-pretty text-sm leading-relaxed text-muted-foreground">{t("body")}</p>
-      <Link
-        href="/dashboard"
-        className="mt-8 inline-flex min-h-11 touch-manipulation items-center justify-center rounded-[var(--radius)] border border-primary/80 bg-primary px-6 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary-active"
+      {/* This page is served at the address that failed; an empty href loads it again, without scripts. */}
+      <a
+        href=""
+        className="mt-8 inline-flex min-h-11 touch-manipulation items-center justify-center rounded-[var(--radius)] bg-primary px-6 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
         {t("retry")}
-      </Link>
+      </a>
     </main>
   );
 }

@@ -12,7 +12,6 @@ import {
   FileCheck2,
   LockKeyhole,
   Mail,
-  Printer,
   Send,
 } from "lucide-react";
 import { useDocumentMessages } from "@/lib/document-messages";
@@ -215,43 +214,23 @@ function PortalView(props: Props) {
           aria-labelledby="payment-summary-title"
           className="mb-4 rounded-[var(--radius-card)] border border-border bg-card p-4 sm:p-6"
         >
-          <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <h2 id="payment-summary-title" className="text-lg font-bold">{t("summaryTitle")}</h2>
-              <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{t("printHint")}</p>
-            </div>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Button type="button" variant="outline" onClick={handlePrint}>
-                <Printer className="h-4 w-4" aria-hidden="true" />
-                {t("print")}
-              </Button>
-              <Button type="button" onClick={handlePrint}>
-                <Download className="h-4 w-4" aria-hidden="true" />
-                {t("savePdf")}
-              </Button>
-            </div>
-          </div>
+          <h2 id="payment-summary-title" className="mb-4 text-lg font-bold">{t("summaryTitle")}</h2>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="rounded-[var(--radius)] border border-border bg-surface p-4">
-              <p className="text-sm text-muted-foreground">{t("total")}</p>
-              <bdi className="mt-1 block font-mono text-xl font-bold tabular-nums">
-                {formatCurrency(money.gross, doc.currency)}
-              </bdi>
+          {/* What is left to pay leads; the 1px gaps draw the dividers. */}
+          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius)] border border-border bg-border sm:grid-cols-3">
+            <div className="col-span-2 sm:col-span-1 bg-surface px-4 py-3">
+              <dt className="text-sm text-muted-foreground">{t("outstanding")}</dt>
+              <dd className="mt-1 font-mono text-xl font-bold tabular-nums text-primary"><bdi>{formatCurrency(outstandingAmount, doc.currency)}</bdi></dd>
             </div>
-            <div className="rounded-[var(--radius)] border border-border bg-surface p-4">
-              <p className="text-sm text-muted-foreground">{t("paid")}</p>
-              <bdi className="mt-1 block font-mono text-xl font-bold tabular-nums text-success">
-                {formatCurrency(paidSum, doc.currency)}
-              </bdi>
+            <div className="bg-surface px-4 py-3">
+              <dt className="text-sm text-muted-foreground">{t("total")}</dt>
+              <dd className="mt-1 font-mono text-xl font-bold tabular-nums"><bdi>{formatCurrency(money.gross, doc.currency)}</bdi></dd>
             </div>
-            <div className="rounded-[var(--radius)] border border-primary/30 bg-primary/5 p-4">
-              <p className="text-sm text-muted-foreground">{t("outstanding")}</p>
-              <bdi className="mt-1 block font-mono text-xl font-bold tabular-nums text-primary">
-                {formatCurrency(outstandingAmount, doc.currency)}
-              </bdi>
+            <div className="bg-surface px-4 py-3">
+              <dt className="text-sm text-muted-foreground">{t("paid")}</dt>
+              <dd className="mt-1 font-mono text-xl font-bold tabular-nums text-success"><bdi>{formatCurrency(paidSum, doc.currency)}</bdi></dd>
             </div>
-          </div>
+          </dl>
           <div
             className="mt-4 h-2 overflow-hidden rounded-full bg-muted"
             role="progressbar"
@@ -318,9 +297,16 @@ function PortalView(props: Props) {
         </section>
 
         <section aria-labelledby="document-details-title" className="mb-4">
-          <h2 id="document-details-title" className="sr-only">{t("documentTitle")}</h2>
+          <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <h2 id="document-details-title" className="sr-only">{t("documentTitle")}</h2>
+            <p className="max-w-2xl text-pretty text-sm text-muted-foreground">{t("printHint")}</p>
+            <Button type="button" variant="outline" className="shrink-0" onClick={handlePrint}>
+              <Download className="h-4 w-4" aria-hidden="true" />
+              {t("savePdf")}
+            </Button>
+          </div>
           <article aria-labelledby="public-document-title"
-            className="overflow-hidden rounded-[var(--radius-card)] border border-border bg-white shadow-sm"
+            className="overflow-hidden rounded-[var(--radius-card)] border border-border bg-white"
           >
             <PdfChargeDocument doc={doc} lines={lines} profile={profile} />
           </article>

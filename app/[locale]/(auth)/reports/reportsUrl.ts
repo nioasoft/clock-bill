@@ -3,7 +3,7 @@
  * how report filters travel to and from the query string. Kept free of React so
  * it can be unit-tested.
  */
-import { appDateBoundaries, appToday } from "@/lib/dates";
+import { addDays, appDateBoundaries, appToday } from "@/lib/dates";
 
 export type ReportsTab = "billable" | "documents" | "report";
 
@@ -80,4 +80,34 @@ export function toDateOnly(value: string | null | undefined): string {
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "" : appToday(date);
+}
+
+export type ReportPeriod = "thisMonth" | "lastMonth" | "thisYear";
+type DateRange = Pick<ReportFilters, "startDate" | "endDate">;
+
+/** The quick periods of the report, as calendar days. */
+export function reportPeriods(today: string = appToday()): Record<ReportPeriod, DateRange> {
+  const startOfMonth = `${today.slice(0, 7)}-01`;
+  const endOfLastMonth = addDays(startOfMonth, -1);
+  return {
+    thisMonth: { startDate: startOfMonth, endDate: today },
+    lastMonth: { startDate: `${endOfLastMonth.slice(0, 7)}-01`, endDate: endOfLastMonth },
+    thisYear: { startDate: `${today.slice(0, 4)}-01-01`, endDate: today },
+  };
+}
+
+/** The quick period a date range equals, if any. */
+export function matchReportPeriod(range: DateRange, today: string = appToday()): ReportPeriod | null {
+  const periods = reportPeriods(today);
+  return (
+    (Object.keys(periods) as ReportPeriod[]).find(
+      (key) => periods[key].startDate === range.startDate && periods[key].endDate === range.endDate
+    ) ?? null
+  );
+}
+
+/** The document a link opens. It ends up in a request path, so only a UUID passes. */
+export function readDocumentId(params: ReadableParams): string | null {
+  const id = params.get("doc");
+  return id && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? id : null;
 }

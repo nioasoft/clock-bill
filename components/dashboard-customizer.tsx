@@ -315,7 +315,7 @@ export function DashboardCustomizer() {
           role={saveError ? "alert" : "status"}
           aria-live="polite"
           aria-atomic="true"
-          className={`fixed bottom-20 end-4 z-40 max-w-[calc(100%-2rem)] rounded-[var(--radius)] border bg-card-elevated px-4 py-3 text-sm font-medium shadow-lg backdrop-blur lg:bottom-4 ${
+          className={`fixed bottom-20 end-4 z-40 max-w-[calc(100%-2rem)] rounded-[var(--radius)] border bg-card-elevated px-4 py-3 text-sm font-medium lg:bottom-4 ${
             saveError
               ? "border-destructive/30 text-destructive"
               : saved

@@ -6,7 +6,7 @@ const pages = ["login", "register", "forgot-password", "reset-password"] as cons
 let failed = 0;
 for (const page of pages) {
   const source = readFileSync(
-    join(process.cwd(), "app", "[locale]", page, "page.tsx"),
+    join(process.cwd(), "app", "[locale]", page, page === "register" ? "register-form.tsx" : "page.tsx"),
     "utf8"
   );
   const formTag = source.match(/<form\b[^>]*>/)?.[0] ?? "";
