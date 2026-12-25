@@ -3,11 +3,14 @@
 import { useState, useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { useTimer } from "@/contexts/timer-context";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { Play, Pause, Square, Clock, StickyNote } from "lucide-react";
 
 export function PersistentTimerBar() {
   const t = useTranslations("Timer");
   const {
+    projects,
     runningTimers,
     elapsedTimes,
     timerLoading,
@@ -94,7 +97,9 @@ export function PersistentTimerBar() {
   }
 
   return (
-    <div aria-live="polite" className="border-b border-border bg-muted/10">
+    // Not a live region: the clock inside would be announced every second.
+    // Starting and stopping are announced by their toasts.
+    <div className="border-b border-border bg-muted/10">
       {/* Mobile: chips stack as full-width rows. sm+: a single horizontally
           scrollable row. */}
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 py-2 sm:h-16 sm:flex-row sm:items-center sm:overflow-x-auto sm:py-0 sm:px-6 lg:px-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -104,6 +109,9 @@ export function PersistentTimerBar() {
           const resuming = resumingTimerId === timer.id;
           const hasNotes = !!timer.notes;
           const editingNotes = notesEditorId === timer.id;
+          const project = projects.find((item) => item.id === timer.projectId);
+          const context = project && [project.clientName, project.name].filter(Boolean).join(" · ");
+          const title = timer.description || project?.name || t("bar.activeTimer");
           return (
             <div
               key={timer.id}
@@ -126,11 +134,16 @@ export function PersistentTimerBar() {
 
               {/* On mobile the chip is full-width, so the description takes the
                   free space and pushes time + actions to the far edge. */}
-              <span className="min-w-0 flex-1 sm:flex-none sm:max-w-[10rem] truncate text-sm font-medium text-foreground">
-                {timer.description || t("bar.activeTimer")}
+              <span className="min-w-0 flex-1 leading-tight sm:max-w-56 sm:flex-none">
+                <span dir="auto" className="block truncate text-start text-sm font-medium text-foreground">{title}</span>
+                {context && (
+                  <span dir="auto" title={context} className="block truncate text-start text-xs text-muted-foreground">
+                    {timer.description ? context : project?.clientName}
+                  </span>
+                )}
               </span>
 
-              <span className="font-mono text-sm font-bold tabular-nums text-foreground">
+              <span role="timer" className="font-mono text-sm font-bold tabular-nums text-foreground">
                 {elapsedTimes[timer.id] ?? "0:00"}
               </span>
 
@@ -201,33 +214,36 @@ export function PersistentTimerBar() {
           <label htmlFor="running-timer-notes" className="mb-1 block text-xs font-medium text-muted-foreground">
             {t("bar.notesLabel")}
           </label>
-          <div className="flex items-start gap-2">
-            <textarea
+          <form
+            className="flex flex-col gap-2 sm:flex-row sm:items-start"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void saveNotes(notesEditorId);
+            }}
+          >
+            <Textarea
               ref={notesTextareaRef}
               id="running-timer-notes"
               rows={2}
+              dir="auto"
               value={notesDraft}
               onChange={(e) => setNotesDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setNotesEditorId(null);
+                else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
+              }}
               placeholder={t("bar.notesPlaceholder")}
-              className="flex-1 resize-y rounded-[var(--radius)] border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground/50 focus:border-primary focus:ring-1 focus:ring-primary"
+              className="flex-1"
             />
-            <div className="flex shrink-0 flex-col gap-2">
-              <button
-                onClick={() => saveNotes(notesEditorId)}
-                disabled={savingNotes}
-                className="min-h-11 rounded-[var(--radius)] border border-primary/80 bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-[background-color,border-color] hover:bg-primary-active disabled:opacity-50"
-              >
-                {savingNotes ? t("bar.saving") : t("bar.save")}
-              </button>
-              <button
-                onClick={() => setNotesEditorId(null)}
-                disabled={savingNotes}
-                className="min-h-11 rounded-[var(--radius)] border border-border bg-card px-4 py-2 text-sm text-foreground transition-[background-color,border-color] hover:border-border-strong hover:bg-muted disabled:opacity-50"
-              >
+            <div className="flex shrink-0 justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setNotesEditorId(null)} disabled={savingNotes}>
                 {t("bar.cancel")}
-              </button>
+              </Button>
+              <Button type="submit" disabled={savingNotes}>
+                {savingNotes ? t("bar.saving") : t("bar.save")}
+              </Button>
             </div>
-          </div>
+          </form>
         </div>
       )}
     </div>

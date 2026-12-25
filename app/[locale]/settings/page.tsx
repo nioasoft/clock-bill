@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { useRouter, usePathname, Link } from "@/src/i18n/navigation";
 import { DashboardCustomizer } from "@/components/dashboard-customizer";
 import { PdfPreview } from "@/components/pdf-preview";
-import { MessageSquare, Bell, BellOff, CheckCircle2, XCircle, Clock, LogOut, ChevronDown } from "lucide-react";
+import { MessageSquare, LogOut, ChevronDown } from "lucide-react";
 import { authClient } from "@/lib/auth/client";
 import { DeleteAccountSection } from "@/components/delete-account-section";
 import { AppLayout } from "@/components/app-layout";
@@ -18,28 +18,21 @@ import {
 import { fieldClass } from "@/lib/form-styles";
 import { SimpleSelect } from "@/components/ui/simple-select";
 import { Tabs } from "@/components/ui/tabs";
-import { messageForError } from "@/lib/api-error";
 import { ROUNDING_MODES } from "@/lib/rounding";
 import { THEMES } from "@/lib/themes";
 import { useTheme } from "@/components/theme-provider";
-import { clearDeviceSession, subscribeToPush, unsubscribeFromPush } from "@/lib/push-client";
+import { clearDeviceSession } from "@/lib/push-client";
 import { persistLocale } from "@/lib/locale-preference";
 import { useQueryClient } from "@tanstack/react-query";
 import { cacheSavedProfile, useProfile, type Profile } from "@/hooks/use-profile";
-import { useUserFormats } from "@/hooks/use-user-formats";
 import { CURRENCY_CODES } from "@/lib/currencies-list";
 import { LoadError } from "@/components/load-error";
-import { LogoutAllDialog } from "@/components/settings/logout-all-dialog";
+import { ImageUploadCard } from "@/components/settings/image-upload-card";
+import { NotificationsCard } from "@/components/settings/notifications-card";
+import { SessionsCard } from "@/components/settings/sessions-card";
 import { PaymentsCard } from "@/components/settings/payments-card";
-import { SettingToggle } from "@/components/settings/setting-toggle";
-import { notificationPayload } from "@/components/settings/notification-payload";
-
-interface Session {
-  id: string;
-  created_at: string;
-  expires_at: string;
-  is_current: boolean;
-}
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 
 type SettingsTab = "profile" | "appearance" | "account";
 
@@ -47,7 +40,6 @@ type SettingsTab = "profile" | "appearance" | "account";
 export default function SettingsPage() {
   const t = useTranslations("Settings");
   const tNav = useTranslations("Nav");
-  const tRoot = useTranslations();
   const tRounding = useTranslations("Rounding");
   const locale = useLocale();
   const isHebrew = locale !== "en";
@@ -55,7 +47,6 @@ export default function SettingsPage() {
   const pathname = usePathname();
   const { theme, setTheme } = useTheme();
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
-  const [sessions, setSessions] = useState<Session[]>([]);
   const queryClient = useQueryClient();
   const {
     data: loaded,
@@ -68,39 +59,18 @@ export default function SettingsPage() {
   const profileFresh = isSuccess && isFetchedAfterMount;
   const [profileReady, setProfileReady] = useState(false);
   const updateCachedProfile = (patch: Partial<Profile>) => cacheSavedProfile(queryClient, patch);
-  const formats = useUserFormats();
-  const [sessionsLoading, setSessionsLoading] = useState(true);
-  const [profileLoading, setProfileLoading] = useState(false);
   // Per-section save state (Profile & Business is split into independent
   // save cards): which section is currently saving + the last result.
   const [savingSection, setSavingSection] = useState<string | null>(null);
   const [sectionResult, setSectionResult] = useState<{ section: string; ok: boolean } | null>(null);
-  const [logoLoading, setLogoLoading] = useState(false);
-  const [signatureLoading, setSignatureLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [profileError, setProfileError] = useState("");
-  const [logoError, setLogoError] = useState("");
-  const [signatureError, setSignatureError] = useState("");
-  const [successMessage, setSuccessMessage] = useState("");
-  const [logoutAllLoading, setLogoutAllLoading] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
   const [logoutLoading, setLogoutLoading] = useState(false);
-  const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [exportingData, setExportingData] = useState(false);
   const [exportError, setExportError] = useState("");
 
   // Billing / subscription state — best-effort fetch of the current plan.
   const [billingPlan, setBillingPlan] = useState<{ tier: string; founding: boolean } | null>(null);
   const [billingError, setBillingError] = useState("");
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const signatureInputRef = useRef<HTMLInputElement>(null);
-
-  // Notification settings state
-  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | null>(null);
-  const [longTimerEnabled, setLongTimerEnabled] = useState(true);
-  const [longTimerThreshold, setLongTimerThreshold] = useState("120");
-  const [dailyReminderEnabled, setDailyReminderEnabled] = useState(false);
-  const [dailyReminderTime, setDailyReminderTime] = useState("09:00");
-  const [testingNotification, setTestingNotification] = useState(false);
 
   // Profile form state
   const [businessName, setBusinessName] = useState("");
@@ -159,37 +129,6 @@ export default function SettingsPage() {
     return () => cancelAnimationFrame(frame);
   }, [activeTab]);
 
-  // Check notification permission on mount
-  useEffect(() => {
-    if ("Notification" in window) {
-      setNotificationPermission(Notification.permission);
-    }
-  }, []);
-
-  const checkNotificationPermission = () => {
-    if ("Notification" in window) {
-      setNotificationPermission(Notification.permission);
-    }
-  };
-
-  const requestNotificationPermission = async () => {
-    if (!("Notification" in window)) {
-      alert(t("toasts.notificationsUnsupported"));
-      return;
-    }
-
-    const permission = await Notification.requestPermission();
-    setNotificationPermission(permission);
-
-    if (permission === "granted") {
-      // Register this browser for Web Push so reminders/long-timer alerts arrive
-      // even when the app is closed (and on installed iOS PWAs).
-      await subscribeToPush();
-      setSuccessMessage(t("toasts.permissionGranted"));
-      setTimeout(() => setSuccessMessage(""), 3000);
-    }
-  };
-
   // Load the forms ONCE per visit, from a fresh response (the shared cache may be
   // a minute old). Later cache updates never touch what is being typed, and
   // nothing can be saved until this ran, so blanks can't overwrite real data.
@@ -232,41 +171,11 @@ export default function SettingsPage() {
     setPdfPrimaryColor(loaded.pdfPrimaryColor || "#A8622D");
     setPdfAccentColor(loaded.pdfAccentColor || "#347B52");
     setPdfPrimaryText(loaded.pdfPrimaryText === "dark" ? "dark" : "light");
-    // Initialize notification settings
-    setLongTimerEnabled(loaded.longTimerEnabled ?? true);
-    setLongTimerThreshold((loaded.longTimerThreshold ?? 120).toString());
-    setDailyReminderEnabled(loaded.dailyReminderEnabled ?? false);
-    setDailyReminderTime(loaded.dailyReminderTime ?? "09:00");
     // Initialize format preferences
     setDateFormat(loaded.dateFormat || "DD/MM/YYYY");
     setTimeFormat(loaded.timeFormat || "24h");
     setProfileReady(true);
   }, [loaded, profileFresh, profileReady]);
-
-  const fetchSessions = async () => {
-    setSessionsLoading(true);
-    setError("");
-    try {
-      const response = await fetch("/api/sessions");
-      const data = await response.json();
-
-      if (data.success) {
-        setSessions(data.sessions || []);
-      } else {
-        setError(data.error_code ? messageForError(data, tRoot) : t("toasts.loadSessionsError"));
-      }
-    } catch {
-      setError(t("toasts.networkError"));
-    } finally {
-      setSessionsLoading(false);
-    }
-  };
-
-  const getDeviceInfo = (sessionId: string) => {
-    // In a real implementation, this would use user-agent parsing
-    // For now, we return a generic device identifier
-    return t("security.deviceLabel", { id: sessionId.slice(0, 8) });
-  };
 
   // Log out the current device. Logout lives here (Settings) rather than as a
   // top-level top-bar action on mobile.
@@ -280,38 +189,12 @@ export default function SettingsPage() {
         router.push("/login");
         router.refresh();
       } else {
-        setError(t("toasts.networkError"));
+        setLogoutError(t("toasts.networkError"));
       }
     } catch {
-      setError(t("toasts.networkError"));
+      setLogoutError(t("toasts.networkError"));
     } finally {
       setLogoutLoading(false);
-    }
-  };
-
-  const handleLogoutAll = async () => {
-    setLogoutAllLoading(true);
-    setError("");
-    try {
-      const response = await fetch("/api/sessions", {
-        method: "DELETE",
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        // Redirect to login page after successful logout
-        navigator.serviceWorker?.controller?.postMessage("CLEAR_CACHE");
-        router.push("/login");
-      } else {
-        setError(data.error_code ? messageForError(data, tRoot) : t("toasts.logoutAllError"));
-        setShowConfirmDialog(false);
-      }
-    } catch {
-      setError(t("toasts.networkError"));
-      setShowConfirmDialog(false);
-    } finally {
-      setLogoutAllLoading(false);
     }
   };
 
@@ -368,211 +251,6 @@ export default function SettingsPage() {
     </div>
   );
 
-  // Save notification settings
-  const handleSaveNotificationSettings = async () => {
-    setProfileLoading(true);
-    setProfileError("");
-    setSuccessMessage("");
-
-    try {
-      const response = await fetch("/api/profile", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          notificationPayload({ longTimerEnabled, longTimerThreshold, dailyReminderEnabled, dailyReminderTime })
-        ),
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        cacheSavedProfile(queryClient, data.profile as Profile);
-        // A cleared field was not sent: show the value that is still saved.
-        setLongTimerThreshold(String(data.profile.longTimerThreshold ?? 120));
-        setDailyReminderTime(data.profile.dailyReminderTime ?? "09:00");
-        // Keep the Web Push subscription in sync with the toggles: drop it when
-        // both alerts are off, (re)register it when at least one is on.
-        if (!longTimerEnabled && !dailyReminderEnabled) {
-          await unsubscribeFromPush();
-        } else if (notificationPermission === "granted") {
-          await subscribeToPush();
-        }
-        setSuccessMessage(t("toasts.notificationSettingsSaved"));
-        setTimeout(() => setSuccessMessage(""), 3000);
-      } else {
-        setProfileError(data.error_code ? messageForError(data, tRoot) : t("toasts.saveSettingsError"));
-      }
-    } catch {
-      setProfileError(t("toasts.networkError"));
-    } finally {
-      setProfileLoading(false);
-    }
-  };
-
-  // Test notification
-  const handleTestNotification = async () => {
-    if (!("Notification" in window)) {
-      alert(t("toasts.notificationsUnsupported"));
-      return;
-    }
-
-    setTestingNotification(true);
-
-    if (Notification.permission !== "granted") {
-      const permission = await Notification.requestPermission();
-      setNotificationPermission(permission);
-
-      if (permission !== "granted") {
-        alert(t("toasts.permissionRequiredForTest"));
-        setTestingNotification(false);
-        return;
-      }
-    }
-
-    // Show test notification
-    new Notification(t("toasts.testNotificationTitle"), {
-      body: t("toasts.testNotificationBody"),
-      dir: isHebrew ? "rtl" : "ltr",
-      lang: locale,
-    });
-
-    setTimeout(() => setTestingNotification(false), 1000);
-  };
-
-  // Handle logo upload
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setLogoLoading(true);
-    setLogoError("");
-    setSuccessMessage("");
-
-    try {
-      const formData = new FormData();
-      formData.append("logo", file);
-
-      const response = await fetch("/api/profile/logo", {
-        method: "POST",
-        body: formData,
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        updateCachedProfile({ logoUrl: data.logoUrl });
-        setSuccessMessage(t("toasts.logoUploaded"));
-        setTimeout(() => setSuccessMessage(""), 3000);
-      } else {
-        setLogoError(data.error_code ? messageForError(data, tRoot) : t("toasts.uploadLogoError"));
-      }
-    } catch {
-      setLogoError(t("toasts.networkError"));
-    } finally {
-      setLogoLoading(false);
-      // Reset file input
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
-      }
-    }
-  };
-
-  // Handle logo removal
-  const handleRemoveLogo = async () => {
-    if (!confirm(t("toasts.removeLogoConfirm"))) return;
-
-    setLogoLoading(true);
-    setLogoError("");
-    setSuccessMessage("");
-
-    try {
-      const response = await fetch("/api/profile/logo", {
-        method: "DELETE",
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        updateCachedProfile({ logoUrl: null });
-        setSuccessMessage(t("toasts.logoRemoved"));
-        setTimeout(() => setSuccessMessage(""), 3000);
-      } else {
-        setLogoError(data.error_code ? messageForError(data, tRoot) : t("toasts.removeLogoError"));
-      }
-    } catch {
-      setLogoError(t("toasts.networkError"));
-    } finally {
-      setLogoLoading(false);
-    }
-  };
-
-  // Handle signature upload
-  const handleSignatureUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setSignatureLoading(true);
-    setSignatureError("");
-    setSuccessMessage("");
-
-    try {
-      const formData = new FormData();
-      formData.append("signature", file);
-
-      const response = await fetch("/api/profile/signature", {
-        method: "POST",
-        body: formData,
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        updateCachedProfile({ signatureUrl: data.signatureUrl });
-        setSuccessMessage(t("toasts.signatureUploaded"));
-        setTimeout(() => setSuccessMessage(""), 3000);
-      } else {
-        setSignatureError(data.error_code ? messageForError(data, tRoot) : t("toasts.uploadSignatureError"));
-      }
-    } catch {
-      setSignatureError(t("toasts.networkError"));
-    } finally {
-      setSignatureLoading(false);
-      // Reset file input
-      if (signatureInputRef.current) {
-        signatureInputRef.current.value = "";
-      }
-    }
-  };
-
-  // Handle signature removal
-  const handleRemoveSignature = async () => {
-    if (!confirm(t("toasts.removeSignatureConfirm"))) return;
-
-    setSignatureLoading(true);
-    setSignatureError("");
-    setSuccessMessage("");
-
-    try {
-      const response = await fetch("/api/profile/signature", {
-        method: "DELETE",
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        updateCachedProfile({ signatureUrl: null });
-        setSuccessMessage(t("toasts.signatureRemoved"));
-        setTimeout(() => setSuccessMessage(""), 3000);
-      } else {
-        setSignatureError(data.error_code ? messageForError(data, tRoot) : t("toasts.removeSignatureError"));
-      }
-    } catch {
-      setSignatureError(t("toasts.networkError"));
-    } finally {
-      setSignatureLoading(false);
-    }
-  };
-
   // Interface language. Persists the choice to the profile (drives transactional
   // email language + survives cookie loss) AND switches the UI immediately by
   // replacing the current route under the chosen locale (next-intl swaps the
@@ -602,9 +280,6 @@ export default function SettingsPage() {
   useEffect(() => {
     if (activeTab !== "account") return;
     fetchBillingPlan();
-    fetchSessions();
-    checkNotificationPermission();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
   // Open the Polar-hosted customer portal so paid users can manage their subscription.
@@ -711,7 +386,7 @@ export default function SettingsPage() {
             role={sectionResult && !sectionResult.ok ? "alert" : "status"}
             aria-live="polite"
             aria-atomic="true"
-            className={`fixed bottom-20 end-4 z-40 max-w-[calc(100%-2rem)] rounded-[var(--radius)] border px-4 py-3 text-sm font-medium shadow-lg backdrop-blur lg:bottom-4 ${
+            className={`fixed bottom-20 end-4 z-40 max-w-[calc(100%-2rem)] rounded-[var(--radius)] border px-4 py-3 text-sm font-medium backdrop-blur lg:bottom-4 ${
               savingSection
                 ? "border-border bg-card-elevated text-foreground"
                 : sectionResult && !sectionResult.ok
@@ -727,16 +402,13 @@ export default function SettingsPage() {
           </div>
         )}
 
-        {/* Tab panels — a flex column so consolidated tabs (which now hold
-            several sections each) order their sections via order-* regardless
-            of source position, avoiding large JSX moves. Only the active tab's
-            panels render, so order values are per-tab. */}
+        {/* Only the active tab renders. Source order is the visual order. */}
         <div className="flex flex-col gap-6 [&_button]:min-h-11 [&_input[type=color]]:min-h-11">
 
 
         {/* Appearance Tab Content */}
         {activeTab === "appearance" && (
-          <div id="settings-theme" className="order-1 scroll-mt-36 space-y-6 target:ring-2 target:ring-ring lg:scroll-mt-6" role="tabpanel">
+          <div id="settings-theme" className="scroll-mt-36 space-y-6 target:ring-2 target:ring-ring lg:scroll-mt-24" role="tabpanel">
             <div className="bg-card rounded-[var(--radius-card)] border border-border p-6">
               <h2 className="font-display text-lg font-bold text-foreground mb-2">
                 {t("appearance.title")}
@@ -779,7 +451,7 @@ export default function SettingsPage() {
 
         {/* Dashboard layout — moved under Appearance */}
         {activeTab === "appearance" && (
-          <div id="settings-dashboard" className="order-2 scroll-mt-36 target:ring-2 target:ring-ring lg:scroll-mt-6" role="tabpanel">
+          <div id="settings-dashboard" className="scroll-mt-36 target:ring-2 target:ring-ring lg:scroll-mt-24" role="tabpanel">
             <DashboardCustomizer />
           </div>
         )}
@@ -787,7 +459,7 @@ export default function SettingsPage() {
         {/* Display preferences — date / time / language. Instant-save (no
             button), consistent with theme + dashboard above. */}
         {activeTab === "appearance" && (
-          <div id="settings-display" inert={!profileReady} aria-busy={!profileReady} className="aria-busy:opacity-60 order-3 scroll-mt-36 space-y-6 target:ring-2 target:ring-ring lg:scroll-mt-6" role="tabpanel">
+          <div id="settings-display" inert={!profileReady} aria-busy={!profileReady} className="aria-busy:opacity-60 scroll-mt-36 space-y-6 target:ring-2 target:ring-ring lg:scroll-mt-24" role="tabpanel">
             <div className="bg-card rounded-[var(--radius-card)] border border-border p-5 sm:p-6">
               <h2 className="font-display text-lg font-bold text-foreground mb-1">
                 {t("display.sectionTitle")}
@@ -844,321 +516,46 @@ export default function SettingsPage() {
           </div>
         )}
 
-        {/* Notifications — moved under Account */}
+        {/* Account: plan, notifications, sessions, data */}
         {activeTab === "account" && (
-          <div id="settings-notifications" className="order-2 scroll-mt-36 space-y-6 target:ring-2 target:ring-ring lg:scroll-mt-6" role="tabpanel">
-            {/* Notification Permission */}
-            <div className="bg-card rounded-[var(--radius-card)] border border-border p-6">
-              <h2 className="font-display text-lg font-bold text-foreground mb-2">
-                {t("notifications.permissionTitle")}
-              </h2>
-              <p className="text-sm text-muted-foreground mb-6">
-                {t("notifications.permissionDescription")}
-              </p>
-
-              {/* Status (read-only) — a semantic icon badge replaces the old inline
-                  emoji so the state reads consistently across platforms. Kept
-                  separate from the action below so the button still reads as a CTA. */}
-              {(() => {
-                const meta = {
-                  granted: { Icon: CheckCircle2, badge: "bg-success/10 text-success", label: t("notifications.statusGranted") },
-                  denied: { Icon: XCircle, badge: "bg-destructive/10 text-destructive", label: t("notifications.statusDenied") },
-                  default: { Icon: Clock, badge: "bg-warning/10 text-warning", label: t("notifications.statusDefault") },
-                  unsupported: { Icon: BellOff, badge: "bg-muted text-muted-foreground", label: t("notifications.statusUnsupported") },
-                } as const;
-                const key = notificationPermission === "granted" ? "granted"
-                  : notificationPermission === "denied" ? "denied"
-                  : notificationPermission === "default" ? "default"
-                  : "unsupported";
-                const { Icon, badge, label } = meta[key];
-                return (
-                  <div className="flex items-center gap-3 p-4 rounded-[var(--radius-card)] border border-border bg-muted/40">
-                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${badge}`}>
-                      <Icon className="h-5 w-5" aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="font-medium text-foreground">{t("notifications.permissionStatus")}</p>
-                      <p className="text-sm text-muted-foreground">{label}</p>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              <div className="mt-3 flex flex-col sm:flex-row gap-3">
-                {notificationPermission !== "granted" && notificationPermission !== null && (
-                  <button
-                    type="button"
-                    onClick={requestNotificationPermission}
-                    className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius)] bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition-[background-color,transform] hover:bg-primary/90 active:scale-[0.99]"
-                  >
-                    <Bell className="h-4 w-4" aria-hidden="true" />
-                    {t("notifications.enablePermission")}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleTestNotification}
-                  disabled={testingNotification || notificationPermission !== "granted"}
-                  className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 border border-border bg-card text-foreground text-sm font-medium rounded-[var(--radius)] hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                >
-                  {testingNotification ? t("notifications.sending") : t("notifications.testButton")}
-                </button>
-              </div>
-            </div>
-
-            {/* Alerts — long-timer + daily reminder, merged into one card */}
-            <div className="bg-card rounded-[var(--radius-card)] border border-border p-6">
-              <h2 className="font-display text-lg font-bold text-foreground mb-2">
-                {t("notifications.alertsTitle")}
-              </h2>
-              <p className="text-sm text-muted-foreground mb-6">
-                {t("notifications.alertsDescription")}
-              </p>
-
-              {successMessage && activeTab === "account" && (
-                <div className="rounded-[var(--radius-card)] bg-success/10 p-4 mb-4">
-                  <p className="text-sm text-success">{successMessage}</p>
-                </div>
-              )}
-
-              {profileError && activeTab === "account" && (
-                <div className="rounded-[var(--radius-card)] bg-destructive/10 p-4 mb-4">
-                  <p className="text-sm text-destructive">{profileError}</p>
-                </div>
-              )}
-
-              <div inert={!profileReady} aria-busy={!profileReady} className="space-y-8 aria-busy:opacity-60">
-                {/* Long timer */}
-                <section className="space-y-4">
-                  <SettingToggle
-                    id="longTimerEnabled"
-                    label={t("notifications.longTimerTitle")}
-                    hint={t("notifications.longTimerToggleHint")}
-                    checked={longTimerEnabled}
-                    onChange={setLongTimerEnabled}
-                  />
-                  {longTimerEnabled && (
-                    <div>
-                      <label htmlFor="longTimerThreshold" className="text-sm font-medium text-muted-foreground block mb-2">
-                        {t("notifications.thresholdLabel")}
-                      </label>
-                      <input
-                        id="longTimerThreshold"
-                        type="number"
-                        value={longTimerThreshold}
-                        onChange={(e) => setLongTimerThreshold(e.target.value)}
-                        min="30"
-                        max="480"
-                        step="30"
-                        className={fieldClass()}
-                      />
-                      <p className="text-xs text-muted-foreground mt-1">
-                        {t("notifications.thresholdHint", {
-                          minutes: parseInt(longTimerThreshold, 10) || 0,
-                          hours: ((parseInt(longTimerThreshold, 10) || 0) / 60).toFixed(1),
-                        })}
-                      </p>
-                    </div>
-                  )}
-                </section>
-
-                <div className="border-t border-border" />
-
-                {/* Daily reminder */}
-                <section className="space-y-4">
-                  <SettingToggle
-                    id="dailyReminderEnabled"
-                    label={t("notifications.dailyReminderTitle")}
-                    hint={t("notifications.dailyReminderToggleHint")}
-                    checked={dailyReminderEnabled}
-                    onChange={setDailyReminderEnabled}
-                  />
-                  {dailyReminderEnabled && (
-                    <div>
-                      <label htmlFor="dailyReminderTime" className="text-sm font-medium text-muted-foreground block mb-2">
-                        {t("notifications.reminderTimeLabel")}
-                      </label>
-                      <input
-                        id="dailyReminderTime"
-                        type="time"
-                        required
-                        value={dailyReminderTime}
-                        onChange={(e) => setDailyReminderTime(e.target.value)}
-                        className={fieldClass()}
-                      />
-                      <p className="text-xs text-muted-foreground mt-1">
-                        {t("notifications.reminderTimeHint", { time: dailyReminderTime })}
-                      </p>
-                    </div>
-                  )}
-                </section>
-              </div>
-            </div>
-
-            {/* Save Button */}
-            <div className="flex justify-end">
-              <button
-                onClick={handleSaveNotificationSettings}
-                disabled={!profileReady || profileLoading}
-                className="px-6 py-2 bg-primary text-primary-foreground font-medium rounded-[var(--radius)] hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {profileLoading ? (
-                  <span className="flex items-center gap-2">
-                    <div className="animate-spin rounded-full h-4 w-4 border-2 border-primary-foreground border-t-transparent"></div>
-                    {t("notifications.saving")}
-                  </span>
-                ) : (
-                  t("notifications.saveButton")
-                )}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Subscription / plan — moved under Account */}
-        {activeTab === "account" && (
-          <div id="settings-plan" className="order-1 scroll-mt-36 space-y-6 target:ring-2 target:ring-ring lg:scroll-mt-6" role="tabpanel">
-            <div className="bg-card rounded-[var(--radius-card)] border border-border p-6">
-              <h2 className="font-display text-lg font-bold text-foreground mb-6">
-                {t("billing.heading")}
-              </h2>
-
-              {billingError && (
-                <div className="rounded-[var(--radius-card)] bg-destructive/10 p-4 mb-4">
-                  <p className="text-sm text-destructive">{billingError}</p>
-                </div>
-              )}
-
+          <div className="flex flex-col gap-6" role="tabpanel">
+            <section id="settings-plan" className="scroll-mt-36 rounded-[var(--radius-card)] border border-border bg-card p-5 target:ring-2 target:ring-ring sm:p-6 lg:scroll-mt-24">
+              <h2 className="font-display text-lg font-bold text-foreground">{t("billing.heading")}</h2>
               {billingPlan === null ? (
-                <div className="h-10 w-48 rounded-[var(--radius)] bg-muted animate-pulse" />
+                <Skeleton className="mt-3 h-11 w-48" />
               ) : (
-                <div className="space-y-6">
-                  <div className="flex items-center justify-between p-4 rounded-[var(--radius-card)] border border-border bg-muted">
-                    <div>
-                      <p className="text-sm text-muted-foreground">{t("billing.currentPlan")}</p>
-                      <p className="font-medium text-foreground mt-0.5">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm text-muted-foreground">
+                      {t("billing.currentPlan")}{" "}
+                      <strong className="font-semibold text-foreground">
                         {billingPlan.tier === "unlimited"
                           ? t("billing.tierUnlimited")
                           : billingPlan.tier === "starter"
                             ? t("billing.tierStarter")
                             : t("billing.tierFree")}
-                      </p>
-                      {billingPlan.founding && (
-                        <p className="text-xs text-accent mt-1">{t("billing.founding")}</p>
-                      )}
-                    </div>
+                      </strong>
+                    </p>
+                    {billingPlan.founding && <p className="mt-1 text-xs text-accent">{t("billing.founding")}</p>}
                   </div>
-
-                  <div className="flex flex-wrap gap-3">
-                    <Link
-                      href="/pricing"
-                      className="px-4 py-2 border border-border bg-card text-foreground text-sm font-medium rounded-[var(--radius)] hover:bg-muted transition-colors"
-                    >
+                  <div className="flex flex-wrap gap-2">
+                    <Link href="/pricing" className={buttonVariants({ variant: "outline" })}>
                       {t("billing.viewPlans")}
                     </Link>
                     {(billingPlan.tier === "starter" || billingPlan.tier === "unlimited") && (
-                      <button
-                        onClick={handleManageSubscription}
-                        className="px-4 py-2 bg-primary text-primary-foreground text-sm font-medium rounded-[var(--radius)] hover:bg-primary/90 transition-colors"
-                      >
-                        {t("billing.manage")}
-                      </button>
+                      <Button type="button" onClick={handleManageSubscription}>{t("billing.manage")}</Button>
                     )}
                   </div>
                 </div>
               )}
-            </div>
-          </div>
-        )}
+              {billingError && <p role="alert" className="mt-3 text-sm text-destructive">{billingError}</p>}
+            </section>
 
-        {/* Default billing base (rate + rounding) — moved under Profile & Business */}
-        {/* Security & data — moved under Account */}
-        {activeTab === "account" && (
-          <div className="order-3 space-y-6" role="tabpanel">
-            {/* Active Sessions Section */}
-            <div id="settings-security" className="scroll-mt-36 rounded-[var(--radius-card)] border border-border bg-card p-6 target:ring-2 target:ring-ring lg:scroll-mt-6">
-              <div className="flex items-center justify-between mb-2">
-                <h2 className="font-display text-lg font-bold text-foreground">
-                  {t("security.sessionsTitle")}
-                </h2>
-                {sessions.length > 1 && (
-                  <button
-                    onClick={() => setShowConfirmDialog(true)}
-                    disabled={logoutAllLoading}
-                    className="px-4 py-2 bg-destructive text-destructive-foreground text-sm font-medium rounded-[var(--radius)] hover:bg-destructive/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                  >
-                    {logoutAllLoading ? t("security.loggingOut") : t("security.logoutAll")}
-                  </button>
-                )}
-              </div>
-              <p className="text-sm text-muted-foreground mb-6">
-                {t("security.sessionsDescription")}
-              </p>
-
-              {sessionsLoading ? (
-                <div className="text-center py-8">
-                  <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-primary border-t-transparent"></div>
-                  <p className="mt-2 text-muted-foreground">{t("security.loadingSessions")}</p>
-                </div>
-              ) : error ? (
-                <div className="rounded-[var(--radius-card)] bg-destructive/10 p-4">
-                  <p className="text-sm text-destructive">{error}</p>
-                </div>
-              ) : sessions.length === 0 ? (
-                <p className="text-muted-foreground text-center py-8">
-                  {t("security.emptySessions")}
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {sessions.map((session) => (
-                    <div
-                      key={session.id}
-                      className={`flex items-center gap-3 p-3.5 rounded-[var(--radius)] border ${
-                        session.is_current
-                          ? "border-accent/30 bg-accent/5"
-                          : "border-border bg-muted"
-                      }`}
-                    >
-                      <div className="w-9 h-9 rounded-full bg-card flex items-center justify-center shrink-0">
-                        <svg
-                          className="w-4 h-4 text-muted-foreground"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
-                          />
-                        </svg>
-                      </div>
-                      <div className="min-w-0">
-                        <p className="font-medium text-foreground flex items-center gap-2">
-                          {getDeviceInfo(session.id)}
-                          {session.is_current && (
-                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium bg-accent/10 text-accent">
-                              <span className="w-2 h-2 rounded-full bg-accent"></span>
-                              {t("security.current")}
-                            </span>
-                          )}
-                        </p>
-                        <p className="font-mono text-xs text-muted-foreground mt-0.5">
-                          {t("security.sessionMeta", {
-                            created: formats.dateTime(session.created_at),
-                            expires: formats.dateTime(session.expires_at),
-                          })}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <NotificationsCard key={String(profileReady)} profile={profile} ready={profileReady} />
+            <SessionsCard />
 
             {/* Data & Privacy — GDPR data export (right of access / portability) */}
-            <div id="settings-data" className="scroll-mt-36 rounded-[var(--radius-card)] border border-border bg-card p-6 target:ring-2 target:ring-ring lg:scroll-mt-6">
+            <div id="settings-data" className="scroll-mt-36 rounded-[var(--radius-card)] border border-border bg-card p-6 target:ring-2 target:ring-ring lg:scroll-mt-24">
               <h2 className="font-display text-lg font-bold text-foreground mb-2">
                 {t("data.title")}
               </h2>
@@ -1183,134 +580,11 @@ export default function SettingsPage() {
           </div>
         )}
 
-        {/* Profile & Business — primary section of the Profile tab. Cards are a
-            flex column so business details lead (order-1), then logo/signature. */}
+        {/* Profile & Business — primary section of the Profile tab. */}
         {activeTab === "profile" && (
-          <div inert={!profileReady} aria-busy={!profileReady} className="order-1 flex flex-col gap-6 aria-busy:opacity-60" role="tabpanel">
-            {/* Logo Upload Section */}
-            <div id="settings-logo" className="order-5 scroll-mt-36 rounded-[var(--radius-card)] border border-border bg-card p-5 target:ring-2 target:ring-ring sm:p-6 lg:scroll-mt-6">
-              {logoError && (
-                <div className="rounded-[var(--radius-card)] bg-destructive/10 p-4 mb-4">
-                  <p className="text-sm text-destructive">{logoError}</p>
-                </div>
-              )}
-
-              {/* Stacked on mobile — side-by-side leaves the text a few words wide. */}
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
-                <div className="min-w-0">
-                  <h2 className="font-display text-lg font-bold text-foreground">{t("profile.logoTitle")}</h2>
-                  <p className="text-sm text-muted-foreground mt-1">
-                    {t("profile.logoDescription")}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-2">{t("profile.logoFormats")}</p>
-                </div>
-
-                <div className="flex items-center gap-3 shrink-0">
-                  {/* Logo Preview */}
-                  <div className="w-16 h-16 rounded-full border-2 border-dashed border-border flex items-center justify-center bg-muted overflow-hidden">
-                    {profile?.logoUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={profile.logoUrl} alt={t("profile.logoAlt")} className="w-full h-full object-contain" />
-                    ) : (
-                      <svg className="w-6 h-6 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                      </svg>
-                    )}
-                  </div>
-
-                  {/* Upload Actions */}
-                  <div className="flex flex-col gap-1.5">
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/gif,image/webp"
-                      onChange={handleLogoUpload}
-                      className="hidden"
-                    />
-                    <button
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={logoLoading}
-                      className="px-3 py-1.5 bg-primary text-primary-foreground text-sm font-medium rounded-[var(--radius)] hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
-                    >
-                      {logoLoading ? t("profile.uploading") : profile?.logoUrl ? t("profile.replaceLogo") : t("profile.uploadLogo")}
-                    </button>
-                    {profile?.logoUrl && (
-                      <button
-                        onClick={handleRemoveLogo}
-                        disabled={logoLoading}
-                        className="px-3 py-1.5 text-destructive text-sm font-medium rounded-[var(--radius)] hover:bg-destructive/10 disabled:opacity-50 transition-colors whitespace-nowrap"
-                      >
-                        {t("profile.removeLogo")}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Signature Upload Section */}
-            <div id="settings-signature" className="order-6 scroll-mt-36 rounded-[var(--radius-card)] border border-border bg-card p-5 target:ring-2 target:ring-ring sm:p-6 lg:scroll-mt-6">
-              {signatureError && (
-                <div className="rounded-[var(--radius-card)] bg-destructive/10 p-4 mb-4">
-                  <p className="text-sm text-destructive">{signatureError}</p>
-                </div>
-              )}
-
-              {/* Stacked on mobile — side-by-side leaves the text a few words wide. */}
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
-                <div className="min-w-0">
-                  <h2 className="font-display text-lg font-bold text-foreground">{t("profile.signatureTitle")}</h2>
-                  <p className="text-sm text-muted-foreground mt-1">
-                    {t("profile.signatureDescription")}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-2">{t("profile.signatureFormats")}</p>
-                </div>
-
-                <div className="flex items-center gap-3 shrink-0">
-                  {/* Signature Preview */}
-                  <div className="w-28 h-16 rounded-[var(--radius)] border-2 border-dashed border-border flex items-center justify-center bg-muted overflow-hidden">
-                    {profile?.signatureUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={profile.signatureUrl} alt={t("profile.signatureAlt")} className="w-full h-full object-contain" />
-                    ) : (
-                      <svg className="w-6 h-6 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                      </svg>
-                    )}
-                  </div>
-
-                  {/* Upload Actions */}
-                  <div className="flex flex-col gap-1.5">
-                    <input
-                      ref={signatureInputRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/gif,image/webp"
-                      onChange={handleSignatureUpload}
-                      className="hidden"
-                    />
-                    <button
-                      onClick={() => signatureInputRef.current?.click()}
-                      disabled={signatureLoading}
-                      className="px-3 py-1.5 bg-primary text-primary-foreground text-sm font-medium rounded-[var(--radius)] hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
-                    >
-                      {signatureLoading ? t("profile.uploading") : profile?.signatureUrl ? t("profile.replaceSignature") : t("profile.uploadSignature")}
-                    </button>
-                    {profile?.signatureUrl && (
-                      <button
-                        onClick={handleRemoveSignature}
-                        disabled={signatureLoading}
-                        className="px-3 py-1.5 text-destructive text-sm font-medium rounded-[var(--radius)] hover:bg-destructive/10 disabled:opacity-50 transition-colors whitespace-nowrap"
-                      >
-                        {t("profile.removeSignature")}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-
+          <div inert={!profileReady} aria-busy={!profileReady} className="flex flex-col gap-6 aria-busy:opacity-60" role="tabpanel">
             {/* Business identity card — saves independently */}
-            <div id="settings-business" className="order-1 scroll-mt-36 rounded-[var(--radius-card)] border border-border bg-card p-5 target:ring-2 target:ring-ring sm:p-6 lg:scroll-mt-6">
+            <div id="settings-business" className="scroll-mt-36 rounded-[var(--radius-card)] border border-border bg-card p-5 target:ring-2 target:ring-ring sm:p-6 lg:scroll-mt-24">
               <h2 className="font-display text-lg font-bold text-foreground mb-2">
                 {t("business.title")}
               </h2>
@@ -1409,64 +683,38 @@ export default function SettingsPage() {
                       />
                     </div>
 
-                    {/* VAT (מע״מ) */}
-                    <div>
-                      <label className="block text-sm font-medium text-muted-foreground mb-1">
-                        {t("business.vatLabel")}
-                      </label>
-                      <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={vatRegistered}
-                          onChange={(e) => setVatRegistered(e.target.checked)}
-                          className="h-4 w-4 rounded border-border accent-primary"
-                        />
-                        {t("business.vatRegistered")}
-                      </label>
-                      {vatRegistered && (
-                        <div className="mt-2 flex items-center gap-2">
+                    {/* VAT (מע״מ) — a full row: the rate field comes and goes with the checkbox */}
+                    <div role="group" aria-labelledby="vat-label" className="border-y border-border py-3 md:col-span-2">
+                      <p id="vat-label" className="text-sm font-medium text-muted-foreground">{t("business.vatLabel")}</p>
+                      <div className="flex min-h-11 flex-wrap items-center gap-x-6 gap-y-2">
+                        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-foreground">
                           <input
-                            type="number"
-                            min="0"
-                            max="100"
-                            step="0.1"
-                            inputMode="decimal"
-                            id="vatRate"
-                            aria-label={t("business.vatRate")}
-                            value={vatRate}
-                            onChange={(e) => setVatRate(e.target.value)}
-                            className={fieldClass()}
+                            type="checkbox"
+                            checked={vatRegistered}
+                            onChange={(e) => setVatRegistered(e.target.checked)}
+                            className="h-4 w-4 rounded border-border accent-primary"
                           />
-                          <span className="text-sm text-muted-foreground">%</span>
-                        </div>
-                      )}
-                      <p className="mt-1 text-xs text-muted-foreground">{t("business.vatHint")}</p>
-                    </div>
-
-                    {/* Website */}
-                    <div>
-                      <label
-                        htmlFor="website"
-                        className="block text-sm font-medium text-muted-foreground mb-1"
-                      >
-                        {t("business.website")}
-                      </label>
-                      <input
-                        type="url"
-                        id="website"
-                        value={website}
-                        onChange={(e) => setWebsite(e.target.value)}
-                        className={fieldClass()}
-                      />
-                      <label className="mt-2 flex items-center gap-2 text-sm text-muted-foreground cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={showWebsiteOnDoc}
-                          onChange={(e) => setShowWebsiteOnDoc(e.target.checked)}
-                          className="h-4 w-4 rounded border-border accent-primary"
-                        />
-                        {t("business.showWebsiteOnDoc")}
-                      </label>
+                          {t("business.vatRegistered")}
+                        </label>
+                        {vatRegistered && (
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="number"
+                              min="0"
+                              max="100"
+                              step="0.1"
+                              inputMode="decimal"
+                              id="vatRate"
+                              aria-label={t("business.vatRate")}
+                              value={vatRate}
+                              onChange={(e) => setVatRate(e.target.value)}
+                              className={`${fieldClass()} max-w-24 tabular-nums`}
+                            />
+                            <span className="text-sm text-muted-foreground">%</span>
+                          </div>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground">{t("business.vatHint")}</p>
                     </div>
 
                     {/* Address — structured (street + city), small fields */}
@@ -1500,6 +748,32 @@ export default function SettingsPage() {
                         onChange={(e) => setAddressCity(e.target.value)}
                         className={fieldClass()}
                       />
+                    </div>
+
+                    {/* Website */}
+                    <div>
+                      <label
+                        htmlFor="website"
+                        className="block text-sm font-medium text-muted-foreground mb-1"
+                      >
+                        {t("business.website")}
+                      </label>
+                      <input
+                        type="url"
+                        id="website"
+                        value={website}
+                        onChange={(e) => setWebsite(e.target.value)}
+                        className={fieldClass()}
+                      />
+                      <label className="mt-2 flex items-center gap-2 text-sm text-muted-foreground cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={showWebsiteOnDoc}
+                          onChange={(e) => setShowWebsiteOnDoc(e.target.checked)}
+                          className="h-4 w-4 rounded border-border accent-primary"
+                        />
+                        {t("business.showWebsiteOnDoc")}
+                      </label>
                     </div>
 
                     {/* Default Currency */}
@@ -1565,7 +839,7 @@ export default function SettingsPage() {
             </div>
 
             {/* Payment terms + client reminders — saves independently */}
-            <div id="settings-payments" className="order-1 scroll-mt-36 rounded-[var(--radius-card)] border border-border bg-card p-5 target:ring-2 target:ring-ring sm:p-6 lg:scroll-mt-6">
+            <div id="settings-payments" className="scroll-mt-36 rounded-[var(--radius-card)] border border-border bg-card p-5 target:ring-2 target:ring-ring sm:p-6 lg:scroll-mt-24">
               <h2 className="font-display text-lg font-bold text-foreground mb-1">{t("payments.title")}</h2>
               <p className="text-sm text-muted-foreground mb-5">{t("payments.description")}</p>
               <PaymentsCard
@@ -1578,7 +852,7 @@ export default function SettingsPage() {
             </div>
 
             {/* PDF appearance card — saves independently, with a live preview */}
-            <div id="settings-pdf" className="order-2 scroll-mt-36 rounded-[var(--radius-card)] border border-border bg-card p-5 target:ring-2 target:ring-ring sm:p-6 lg:scroll-mt-6">
+            <div id="settings-pdf" className="scroll-mt-36 rounded-[var(--radius-card)] border border-border bg-card p-5 target:ring-2 target:ring-ring sm:p-6 lg:scroll-mt-24">
               <h2 className="font-display text-lg font-bold text-foreground mb-1">{t("pdf.sectionTitle")}</h2>
               <p className="text-sm text-muted-foreground mb-5">{t("pdf.sectionDescription")}</p>
               <form
@@ -1721,11 +995,18 @@ export default function SettingsPage() {
                 </div>
             </div>
 
-            {/* Bank details card — saves independently. Placed last (low
-                priority); appears on the settlement document when filled. */}
+            {(["logo", "signature"] as const).map((kind) => (
+              <ImageUploadCard
+                key={kind}
+                kind={kind}
+                url={(kind === "logo" ? profile?.logoUrl : profile?.signatureUrl) ?? null}
+                onChange={(url) => updateCachedProfile(kind === "logo" ? { logoUrl: url } : { signatureUrl: url })}
+              />
+            ))}
+
             {/* Bank details — optional, collapsed by default (only printed on
                 settlement docs when filled). Native <details> = no JS, accessible. */}
-            <details id="settings-bank" className="group order-7 scroll-mt-36 rounded-[var(--radius-card)] border border-border bg-card target:ring-2 target:ring-ring lg:scroll-mt-6">
+            <details id="settings-bank" className="group scroll-mt-36 rounded-[var(--radius-card)] border border-border bg-card target:ring-2 target:ring-ring lg:scroll-mt-24">
               <summary className="flex items-center justify-between gap-3 p-5 sm:p-6 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
                 <div className="min-w-0">
                   <h2 className="font-display text-lg font-bold text-foreground mb-1">{t("business.bankSectionTitle")}</h2>
@@ -1846,7 +1127,7 @@ export default function SettingsPage() {
 
         {/* Logout — lives in Settings (it was removed from the mobile top bar,
             which now hosts the start-timer action instead). */}
-        <div className="mt-4 flex justify-center">
+        <div className="mt-4 flex flex-col items-center gap-2">
           <button
             type="button"
             onClick={handleLogout}
@@ -1856,17 +1137,11 @@ export default function SettingsPage() {
             <LogOut className="h-4 w-4" />
             {logoutLoading ? tNav("loggingOut") : tNav("logout")}
           </button>
+          {logoutError && <p role="alert" className="text-sm text-destructive">{logoutError}</p>}
         </div>
 
       </PageContainer>
 
-      {/* Confirmation Dialog */}
-      <LogoutAllDialog
-        open={showConfirmDialog}
-        busy={logoutAllLoading}
-        onClose={() => setShowConfirmDialog(false)}
-        onConfirm={handleLogoutAll}
-      />
     </AppLayout>
   );
 }

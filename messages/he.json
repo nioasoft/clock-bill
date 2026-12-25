@@ -1269,10 +1269,11 @@
       "firstDayHintSunday": "השבוע מתחיל ביום ראשון",
       "firstDayHintMonday": "השבוע מתחיל ביום שני",
       "saving": "שומר...",
-      "saveButton": "שמור הגדרות התראות"
+      "saveButton": "שמור הגדרות התראות",
+      "deniedHelp": "הדפדפן חוסם התראות מהאתר. כדי לאפשר אותן, לחץ על הסמל שליד כתובת האתר, פתח את הגדרות האתר ואשר התראות."
     },
     "security": {
-      "sessionsTitle": "פעולות פעילות",
+      "sessionsTitle": "חיבורים פעילים",
       "sessionsDescription": "רשימת כל המכשירים שמחוברים כרגע לחשבון שלך.",
       "logoutAll": "התנתק מכל המכשירים",
       "loggingOut": "מתנתק...",
@@ -1283,7 +1284,9 @@
       "sessionMeta": "התחברות {created} · תפוגה {expires}",
       "confirmTitle": "האם אתה בטוח?",
       "confirmDescription": "פעולה זו תנתק אותך מכל המכשירים המחוברים לחשבון שלך, כולל המכשיר הנוכחי. תצטרך להתחבר מחדש.",
-      "cancel": "ביטול"
+      "cancel": "ביטול",
+      "showMore": "הצג עוד {count}",
+      "showLess": "הצג פחות"
     },
     "support": {
       "title": "פניות ותמיכה",
@@ -1473,10 +1476,7 @@
       "newTodayDelta": "+{count} היום",
       "registrationsTrend": "הרשמות - 30 ימים אחרונים",
       "registrationsTooltip": "{date}: {count} הרשמות",
-      "usersLinkTitle": "ניהול משתמשים",
-      "usersLinkSubtitle": "צפה וניהל את כל המשתמשים",
-      "statsLinkTitle": "סטטיסטיקות",
-      "statsLinkSubtitle": "ניתוח מעמיק של המערכת"
+      "registrationsTotal": "{count, plural, one {הרשמה אחת} other {# הרשמות}}"
     },
     "users": {
       "title": "ניהול משתמשים",
@@ -1497,7 +1497,9 @@
       "projectsCount": "{count} פרויקטים",
       "prev": "הקודם",
       "next": "הבא",
-      "pageOf": "עמוד {page} מתוך {total}"
+      "pageOf": "עמוד {page} מתוך {total}",
+      "totalUsers": "{count, plural, one {משתמש אחד} other {# משתמשים}}",
+      "loadError": "לא הצלחנו לטעון את המשתמשים."
     },
     "stats": {
       "title": "סטטיסטיקות מערכת",
@@ -1577,15 +1579,6 @@
         "active": "פעיל"
       },
       "actions": {
-        "tempPasswordLabel": "סיסמה זמנית:",
-        "copy": "העתק",
-        "tempPasswordHint": "שמור את הסיסמה - היא לא תוצג שוב",
-        "resetPassword": {
-          "title": "איפוס סיסמה",
-          "description": "יצירת סיסמה זמנית חדשה וניתוק כל ההפעלות",
-          "loading": "מאפס...",
-          "button": "איפוס"
-        },
         "verifyEmail": {
           "title": "אימות אימייל",
           "description": "סימון האימייל כמאומת ידנית",
@@ -1614,7 +1607,18 @@
           "cancel": "ביטול",
           "button": "מחק"
         }
+      },
+      "loadError": "לא הצלחנו לטעון את פרטי המשתמש.",
+      "confirm": {
+        "cancel": "ביטול",
+        "about": "המשתמש: {email}"
       }
+    },
+    "nav": {
+      "label": "מסכי ניהול",
+      "overview": "סקירה",
+      "users": "משתמשים",
+      "stats": "סטטיסטיקות"
     }
   },
   "Timer": {

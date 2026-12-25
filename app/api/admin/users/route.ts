@@ -7,6 +7,13 @@ const logger = createLogger("api:admin:users");
 import { NextRequest, NextResponse } from "next/server";
 import { adminQuery } from "@/lib/db";
 import { getAdminUser } from "@/lib/admin";
+import { z } from "zod";
+
+// A bad value falls back to the first page instead of failing the request.
+const paginationSchema = z.object({
+  page: z.coerce.number().int().min(1).max(100_000).catch(1),
+  limit: z.coerce.number().int().min(1).max(100).catch(20),
+});
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
@@ -17,8 +24,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     const { searchParams } = new URL(request.url);
     const search = searchParams.get("search") || "";
-    const page = parseInt(searchParams.get("page") || "1");
-    const limit = Math.min(parseInt(searchParams.get("limit") || "20"), 100);
+    const { page, limit } = paginationSchema.parse({
+      page: searchParams.get("page"),
+      limit: searchParams.get("limit"),
+    });
     const offset = (page - 1) * limit;
 
     let whereClause = "";

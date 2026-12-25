@@ -1269,7 +1269,8 @@
       "firstDayHintSunday": "The week starts on Sunday",
       "firstDayHintMonday": "The week starts on Monday",
       "saving": "Saving...",
-      "saveButton": "Save Notification Settings"
+      "saveButton": "Save Notification Settings",
+      "deniedHelp": "Your browser is blocking notifications from this site. To allow them, click the icon next to the site address, open the site settings and allow notifications."
     },
     "security": {
       "sessionsTitle": "Active Sessions",
@@ -1283,7 +1284,9 @@
       "sessionMeta": "Signed in {created} · Expires {expires}",
       "confirmTitle": "Are you sure?",
       "confirmDescription": "This will sign you out of all devices connected to your account, including the current device. You'll need to sign in again.",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "showMore": "Show {count} more",
+      "showLess": "Show less"
     },
     "support": {
       "title": "Feedback & Support",
@@ -1473,10 +1476,7 @@
       "newTodayDelta": "+{count} today",
       "registrationsTrend": "Registrations - Last 30 Days",
       "registrationsTooltip": "{date}: {count} registrations",
-      "usersLinkTitle": "User Management",
-      "usersLinkSubtitle": "View and manage all users",
-      "statsLinkTitle": "Statistics",
-      "statsLinkSubtitle": "In-depth system analysis"
+      "registrationsTotal": "{count, plural, one {# sign-up} other {# sign-ups}}"
     },
     "users": {
       "title": "User Management",
@@ -1497,7 +1497,9 @@
       "projectsCount": "{count} projects",
       "prev": "Previous",
       "next": "Next",
-      "pageOf": "Page {page} of {total}"
+      "pageOf": "Page {page} of {total}",
+      "totalUsers": "{count, plural, one {# user} other {# users}}",
+      "loadError": "We couldn't load the users."
     },
     "stats": {
       "title": "System Statistics",
@@ -1577,15 +1579,6 @@
         "active": "Active"
       },
       "actions": {
-        "tempPasswordLabel": "Temporary password:",
-        "copy": "Copy",
-        "tempPasswordHint": "Save the password - it won't be shown again",
-        "resetPassword": {
-          "title": "Reset Password",
-          "description": "Generate a new temporary password and sign out all sessions",
-          "loading": "Resetting...",
-          "button": "Reset"
-        },
         "verifyEmail": {
           "title": "Verify Email",
           "description": "Manually mark the email as verified",
@@ -1614,7 +1607,18 @@
           "cancel": "Cancel",
           "button": "Delete"
         }
+      },
+      "loadError": "We couldn't load this user's details.",
+      "confirm": {
+        "cancel": "Cancel",
+        "about": "User: {email}"
       }
+    },
+    "nav": {
+      "label": "Admin screens",
+      "overview": "Overview",
+      "users": "Users",
+      "stats": "Statistics"
     }
   },
   "Timer": {

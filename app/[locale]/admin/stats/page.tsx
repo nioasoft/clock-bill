@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { useRouter } from "@/src/i18n/navigation";
+import { ImageIcon, TrendingUp } from "lucide-react";
+import { Link } from "@/src/i18n/navigation";
+import { AdminNav } from "@/components/admin/admin-nav";
+import { StatStrip, StatStripSkeleton } from "@/components/admin/stat-strip";
 import { AppLayout } from "@/components/app-layout";
+import { LoadError } from "@/components/load-error";
 import { PageContainer } from "@/components/page-container";
 import { PageHeader } from "@/components/page-header";
-import { Skeleton } from "@/components/ui/skeleton";
-import { BarChart3, Coins, Image as ImageIcon, TrendingUp } from "lucide-react";
 
 interface SystemStats {
   topUsers: { userId: string; email: string; entryCount: number }[];
@@ -17,198 +19,128 @@ interface SystemStats {
   totalLogos: number;
 }
 
+interface BarRow {
+  key: string;
+  label: string;
+  count: number;
+  /** Shown after the count, e.g. a share of the total. */
+  note?: string;
+  href?: string;
+}
+
+const CARD = "rounded-[var(--radius-card)] border border-border bg-card p-5 sm:p-6";
+
+function BarList({ title, rows, empty }: { title: string; rows: BarRow[]; empty: string }) {
+  const max = Math.max(...rows.map((row) => row.count), 1);
+  return (
+    <section className={CARD}>
+      <h2 className="mb-3 font-display text-lg font-semibold text-foreground">{title}</h2>
+      {rows.length === 0 ? (
+        <p role="status" className="py-4 text-center text-sm text-muted-foreground">{empty}</p>
+      ) : (
+        <ol className="space-y-1">
+          {rows.map((row) => (
+            <li key={row.key} className="py-1">
+              <div className="flex items-center justify-between gap-3 text-sm">
+                {row.href ? (
+                  <Link href={row.href} dir="ltr" className="flex min-h-11 min-w-0 items-center font-medium text-foreground hover:underline">
+                    <span className="truncate">{row.label}</span>
+                  </Link>
+                ) : (
+                  <span className="truncate font-medium text-foreground">{row.label}</span>
+                )}
+                <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
+                  <span className="text-foreground">{row.count}</span>
+                  {row.note && <span className="ms-2 text-xs"><bdi>{row.note}</bdi></span>}
+                </span>
+              </div>
+              <div aria-hidden="true" className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
+                <div className="h-full rounded-full bg-primary" style={{ width: `${(row.count / max) * 100}%` }} />
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+/** Adds each row's share of the total. */
+function withShare(rows: Omit<BarRow, "note">[]): BarRow[] {
+  const total = rows.reduce((sum, row) => sum + row.count, 0);
+  return rows.map((row) => ({ ...row, note: `${Math.round((row.count / Math.max(total, 1)) * 100)}%` }));
+}
+
 export default function AdminStatsPage() {
-  const t = useTranslations("Admin");
-  const router = useRouter();
-  const projectStatusLabels: Record<string, string> = {
-    active: t("stats.projectStatus.active"),
-    completed: t("stats.projectStatus.completed"),
-    paused: t("stats.projectStatus.paused"),
-    archived: t("stats.projectStatus.archived"),
-  };
+  const t = useTranslations("Admin.stats");
   const [stats, setStats] = useState<SystemStats | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoadError(false);
+    try {
+      const data = await (await fetch("/api/admin/system-stats")).json();
+      if (data.success) setStats(data.stats);
+      else setLoadError(true);
+    } catch (error: unknown) {
+      console.error("Error fetching system stats:", error);
+      setLoadError(true);
+    }
+  }, []);
 
   useEffect(() => {
-    const fetchStats = async () => {
-      try {
-        const response = await fetch("/api/admin/system-stats");
+    void load();
+  }, [load]);
 
-        if (response.status === 403) {
-          router.push("/dashboard");
-          return;
-        }
-
-        const data = await response.json();
-        if (data.success) {
-          setStats(data.stats);
-        } else {
-          setError(true);
-        }
-      } catch (err) {
-        console.error("Error fetching system stats:", err);
-        setError(true);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchStats();
-  }, [router]);
+  const statusLabel = (status: string) =>
+    status === "active" || status === "completed" || status === "paused" || status === "archived"
+      ? t(`projectStatus.${status}`)
+      : status;
 
   return (
     <AppLayout>
       <PageContainer>
-        <PageHeader title={t("stats.title")} subtitle={t("stats.subtitle")} />
-
-        {loading ? (
-          <div role="status" aria-busy="true" aria-label={t("stats.title")} className="space-y-6">
-            {[1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-48 w-full rounded-[var(--radius-card)]" />
-            ))}
-          </div>
-        ) : error ? (
-          <div role="alert" className="rounded-[var(--radius-card)] border border-destructive/20 bg-destructive/10 p-6 text-center">
-            <p className="text-destructive">{t("stats.loadError")}</p>
-          </div>
-        ) : stats ? (
+        <PageHeader title={t("title")} />
+        <AdminNav />
+        {loadError ? (
+          <LoadError message={t("loadError")} onRetry={() => void load()} />
+        ) : !stats ? (
+          <StatStripSkeleton label={t("title")} />
+        ) : (
           <div className="space-y-6">
-            {/* Summary cards */}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-2">
-              <div className="bg-card border border-border/50 rounded-[var(--radius-card)] p-4">
-                <div className="flex items-center gap-2">
-                  <TrendingUp className="h-4 w-4 text-muted-foreground" />
-                  <p className="font-sans text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                    {t("stats.avgEntriesPerUser")}
-                  </p>
-                </div>
-                <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-foreground">
-                  {stats.avgEntriesPerUser}
-                </p>
-              </div>
-
-              <div className="bg-card border border-border/50 rounded-[var(--radius-card)] p-4">
-                <div className="flex items-center gap-2">
-                  <ImageIcon className="h-4 w-4 text-muted-foreground" />
-                  <p className="font-sans text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                    {t("stats.totalLogos")}
-                  </p>
-                </div>
-                <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-foreground">
-                  {stats.totalLogos}
-                </p>
-              </div>
-            </div>
-
-            {/* Top 10 Users */}
-            <div className="rounded-[var(--radius-card)] bg-card border border-border/50 p-6">
-              <div className="flex items-center gap-2 mb-4">
-                <BarChart3 className="h-5 w-5 text-primary" />
-                <h3 className="font-display text-lg font-semibold text-foreground">
-                  {t("stats.topUsersTitle")}
-                </h3>
-              </div>
-              <div className="space-y-3">
-                {stats.topUsers.map((user, idx) => {
-                  const maxEntries = stats.topUsers[0]?.entryCount || 1;
-                  const width = (user.entryCount / maxEntries) * 100;
-                  return (
-                    <div key={user.userId} className="flex items-center gap-3">
-                      <span className="text-sm font-mono text-muted-foreground w-6 text-center">
-                        {idx + 1}
-                      </span>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-sm font-medium text-foreground truncate">
-                            {user.email}
-                          </span>
-                          <span className="text-sm font-mono tabular-nums text-muted-foreground ms-2">
-                            {user.entryCount}
-                          </span>
-                        </div>
-                        <div className="h-2 bg-muted rounded-full overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-primary/70 transition-[width]"
-                            style={{ width: `${width}%` }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-                {stats.topUsers.length === 0 && (
-                  <p className="text-sm text-muted-foreground text-center py-4">{t("stats.noData")}</p>
-                )}
-              </div>
-            </div>
-
-            {/* Project Status & Currency Distribution */}
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-              {/* Project Statuses */}
-              <div className="rounded-[var(--radius-card)] bg-card border border-border/50 p-6">
-                <div className="flex items-center gap-2 mb-4">
-                  <BarChart3 className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
-                  <h3 className="font-display text-lg font-semibold text-foreground">
-                    {t("stats.projectStatusTitle")}
-                  </h3>
-                </div>
-                <div className="space-y-3">
-                  {stats.projectStatuses.map((ps) => {
-                    const total = stats.projectStatuses.reduce((s, p) => s + p.count, 0);
-                    const pct = total > 0 ? ((ps.count / total) * 100).toFixed(0) : "0";
-                    return (
-                      <div key={ps.status} className="flex items-center justify-between">
-                        <span className="text-sm text-foreground">
-                          {projectStatusLabels[ps.status] || ps.status}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-mono tabular-nums text-muted-foreground">
-                            {ps.count}
-                          </span>
-                          <span className="text-xs text-muted-foreground">({pct}%)</span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {stats.projectStatuses.length === 0 && (
-                    <p role="status" className="py-4 text-center text-sm text-muted-foreground">{t("stats.noData")}</p>
-                  )}
-                </div>
-              </div>
-
-              {/* Currencies */}
-              <div className="rounded-[var(--radius-card)] bg-card border border-border/50 p-6">
-                <div className="flex items-center gap-2 mb-4">
-                  <Coins className="h-5 w-5 text-accent" />
-                  <h3 className="font-display text-lg font-semibold text-foreground">
-                    {t("stats.currencyTitle")}
-                  </h3>
-                </div>
-                <div className="space-y-3">
-                  {stats.currencies.map((c) => {
-                    const total = stats.currencies.reduce((s, cur) => s + cur.count, 0);
-                    const pct = total > 0 ? ((c.count / total) * 100).toFixed(0) : "0";
-                    return (
-                      <div key={c.currency} className="flex items-center justify-between">
-                        <span className="text-sm text-foreground">{c.currency}</span>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-mono tabular-nums text-muted-foreground">
-                            {c.count}
-                          </span>
-                          <span className="text-xs text-muted-foreground">({pct}%)</span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {stats.currencies.length === 0 && (
-                    <p role="status" className="py-4 text-center text-sm text-muted-foreground">{t("stats.noData")}</p>
-                  )}
-                </div>
+            <StatStrip
+              columns="grid-cols-2"
+              items={[
+                { label: t("avgEntriesPerUser"), value: stats.avgEntriesPerUser, Icon: TrendingUp },
+                { label: t("totalLogos"), value: stats.totalLogos, Icon: ImageIcon },
+              ]}
+            />
+            <div className="grid items-start gap-6 lg:grid-cols-2">
+              <BarList
+                title={t("topUsersTitle")}
+                empty={t("noData")}
+                rows={stats.topUsers.map((user) => ({
+                  key: user.userId,
+                  label: user.email,
+                  count: user.entryCount,
+                  href: `/admin/users/${user.userId}`,
+                }))}
+              />
+              <div className="space-y-6">
+                <BarList
+                  title={t("projectStatusTitle")}
+                  empty={t("noData")}
+                  rows={withShare(stats.projectStatuses.map((p) => ({ key: p.status, label: statusLabel(p.status), count: p.count })))}
+                />
+                <BarList
+                  title={t("currencyTitle")}
+                  empty={t("noData")}
+                  rows={withShare(stats.currencies.map((c) => ({ key: c.currency, label: c.currency, count: c.count })))}
+                />
               </div>
             </div>
           </div>
-        ) : null}
+        )}
       </PageContainer>
     </AppLayout>
   );

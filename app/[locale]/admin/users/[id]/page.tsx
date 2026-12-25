@@ -1,610 +1,219 @@
 "use client";
 
-import { useEffect, useState, use } from "react";
-import { useTranslations, useLocale } from "next-intl";
-import { useRouter } from "@/src/i18n/navigation";
+import { use, useCallback, useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
+import { ArrowLeft } from "lucide-react";
+import { Link } from "@/src/i18n/navigation";
+import { DetailList } from "@/components/admin/detail-list";
+import { RoleBadge } from "@/components/admin/role-badge";
+import { UserActions } from "@/components/admin/user-actions";
 import { AppLayout } from "@/components/app-layout";
+import { LoadError } from "@/components/load-error";
 import { PageContainer } from "@/components/page-container";
 import { PageHeader } from "@/components/page-header";
+import { ProjectStatusBadge } from "@/components/projects/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  ArrowRight,
-  Shield,
-  KeyRound,
-  MailCheck,
-  LogOut,
-  Trash2,
-  Copy,
-  Check,
-} from "lucide-react";
-import { Link } from "@/src/i18n/navigation";
-import { messageForError } from "@/lib/api-error";
+import { Tabs } from "@/components/ui/tabs";
+import { useUserFormats } from "@/hooks/use-user-formats";
+import { minutesToClock } from "@/lib/admin-view";
 
-interface UserDetail {
-  id: string;
-  email: string;
-  emailVerified: boolean;
-  role: string;
-  createdAt: string;
+interface UserDetailResponse {
+  user: { id: string; email: string; emailVerified: boolean; role: string; createdAt: string };
+  profile: {
+    business_name: string | null;
+    phone: string | null;
+    address: string | null;
+    tax_id: string | null;
+    website: string | null;
+    default_currency: string | null;
+    preferred_pdf_template: string | null;
+    logo_url: string | null;
+  } | null;
+  clients: { id: string; name: string; contact_name: string | null; email: string | null; is_active: boolean }[];
+  projects: { id: string; name: string; client_id: string; status: string }[];
+  recentEntries: { id: string; description: string | null; date: string; duration: number | null; project_id: string }[];
+  sessions: { id: string; createdAt: string; expiresAt: string; isExpired: boolean }[];
 }
 
-interface Profile {
-  business_name: string | null;
-  phone: string | null;
-  email: string | null;
-  address: string | null;
-  tax_id: string | null;
-  website: string | null;
-  default_currency: string | null;
-  preferred_pdf_template: string | null;
-  logo_url: string | null;
+const TAB_IDS = ["profile", "clients", "projects", "entries", "sessions", "actions"] as const;
+type TabId = (typeof TAB_IDS)[number];
+
+function StatePill({ on, label }: { on: boolean; label: string }) {
+  return (
+    <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${on ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}`}>
+      {label}
+    </span>
+  );
 }
 
-interface Client {
-  id: string;
-  name: string;
-  contact_name: string | null;
-  email: string | null;
-  is_active: boolean;
-  created_at: string;
-}
-
-interface Project {
-  id: string;
-  name: string;
-  client_id: string;
-  status: string;
-  created_at: string;
-}
-
-interface Entry {
-  id: string;
-  description: string;
-  date: string;
-  duration: number;
-  start_time: string | null;
-  end_time: string | null;
-  project_id: string;
-}
-
-interface Session {
-  id: string;
-  createdAt: string;
-  expiresAt: string;
-  isExpired: boolean;
-}
-
-type TabId = "profile" | "clients" | "projects" | "entries" | "sessions" | "actions";
-
-const tabIds: TabId[] = ["profile", "clients", "projects", "entries", "sessions", "actions"];
-
-function formatDuration(seconds: number): string {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  return `${h}:${String(m).padStart(2, "0")}`;
-}
-
-export default function AdminUserDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default function AdminUserDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: userId } = use(params);
-  const t = useTranslations("Admin");
-  const tRoot = useTranslations();
-  const intlLocale = useLocale() === "en" ? "en-US" : "he-IL";
-  const router = useRouter();
+  const t = useTranslations("Admin.detail");
+  const formats = useUserFormats();
   const [activeTab, setActiveTab] = useState<TabId>("profile");
-  const [loading, setLoading] = useState(true);
-  const [user, setUser] = useState<UserDetail | null>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [clients, setClients] = useState<Client[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [entries, setEntries] = useState<Entry[]>([]);
-  const [sessions, setSessions] = useState<Session[]>([]);
-  const [actionLoading, setActionLoading] = useState<string | null>(null);
-  const [actionResult, setActionResult] = useState<{ type: "success" | "error"; message: string } | null>(null);
-  const [tempPassword, setTempPassword] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [deleteConfirm, setDeleteConfirm] = useState(false);
+  const [detail, setDetail] = useState<UserDetailResponse | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoadError(false);
+    try {
+      const response = await fetch(`/api/admin/users/${userId}`);
+      if (response.status === 404) {
+        setNotFound(true);
+        return;
+      }
+      const data = await response.json();
+      if (data.success) setDetail(data);
+      else setLoadError(true);
+    } catch (error: unknown) {
+      console.error("Error fetching user detail:", error);
+      setLoadError(true);
+    }
+  }, [userId]);
 
   useEffect(() => {
-    const fetchUser = async () => {
-      try {
-        const response = await fetch(`/api/admin/users/${userId}`);
-        if (response.status === 403) {
-          router.push("/dashboard");
-          return;
-        }
-        const data = await response.json();
-        if (data.success) {
-          setUser(data.user);
-          setProfile(data.profile);
-          setClients(data.clients);
-          setProjects(data.projects);
-          setEntries(data.recentEntries);
-          setSessions(data.sessions);
-        }
-      } catch (err) {
-        console.error("Error fetching user detail:", err);
-      } finally {
-        setLoading(false);
-      }
-    };
+    void load();
+  }, [load]);
 
-    fetchUser();
-  }, [userId, router]);
+  const backLink = (
+    <Link
+      href="/admin/users"
+      className="mb-2 inline-flex min-h-11 touch-manipulation items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
+    >
+      <ArrowLeft className="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" />
+      {t("backToUsers")}
+    </Link>
+  );
 
-  const performAction = async (action: string) => {
-    setActionLoading(action);
-    setActionResult(null);
-    setTempPassword(null);
-    try {
-      const response = await fetch(`/api/admin/users/${userId}/actions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
-      });
-      const data = await response.json();
-      if (data.success) {
-        setActionResult({ type: "success", message: data.message });
-        if (data.tempPassword) {
-          setTempPassword(data.tempPassword);
-        }
-        if (action === "delete_user") {
-          setTimeout(() => router.push("/admin/users"), 1500);
-        }
-        if (action === "toggle_role" && user) {
-          setUser({ ...user, role: data.newRole });
-        }
-        if (action === "verify_email" && user) {
-          setUser({ ...user, emailVerified: true });
-        }
-        if (action === "delete_sessions") {
-          setSessions([]);
-        }
-      } else {
-        setActionResult({ type: "error", message: data.error_code ? messageForError(data, tRoot) : (data.message || t("detail.actionError")) });
-      }
-    } catch (err) {
-      console.error("Action error:", err);
-      setActionResult({ type: "error", message: t("detail.actionError") });
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  if (loading) {
+  if (!detail) {
     return (
       <AppLayout>
         <PageContainer>
-          <div role="status" aria-busy="true" aria-label={t("users.title")}>
-            <Skeleton className="h-8 w-48 mb-4" />
-            <Skeleton className="h-64 w-full rounded-[var(--radius-card)]" />
-          </div>
+          {backLink}
+          {loadError ? (
+            <LoadError message={t("loadError")} onRetry={() => void load()} />
+          ) : notFound ? (
+            <p role="status" className="rounded-[var(--radius-card)] border border-border bg-card p-8 text-center text-muted-foreground">{t("notFound")}</p>
+          ) : (
+            <div role="status" aria-busy="true" aria-label={t("tabs.profile")} className="space-y-4">
+              <Skeleton className="h-9 w-64" />
+              <Skeleton className="h-64 w-full rounded-[var(--radius-card)]" />
+            </div>
+          )}
         </PageContainer>
       </AppLayout>
     );
   }
 
-  if (!user) {
-    return (
-      <AppLayout>
-        <PageContainer>
-          <div role="status" className="text-center py-12">
-            <p className="text-muted-foreground">{t("detail.notFound")}</p>
-            <Link href="/admin/users" className="mt-2 inline-flex min-h-11 items-center rounded-[var(--radius)] px-3 text-sm text-primary hover:bg-primary/10">
-              {t("detail.backToUsers")}
-            </Link>
-          </div>
-        </PageContainer>
-      </AppLayout>
-    );
-  }
+  const { user, profile, clients, projects, recentEntries, sessions } = detail;
+  const clientName = new Map(clients.map((client) => [client.id, client.name]));
+  const projectName = new Map(projects.map((project) => [project.id, project.name]));
+  const counts: Partial<Record<TabId, number>> = { clients: clients.length, projects: projects.length, sessions: sessions.length };
+
+  const facts: [string, string | null | undefined][] = [
+    [t("profile.businessName"), profile?.business_name],
+    [t("profile.registrationDate"), formats.date(user.createdAt)],
+    [t("profile.emailVerified"), user.emailVerified ? t("yes") : t("no")],
+    [t("profile.phone"), profile?.phone],
+    [t("profile.address"), profile?.address],
+    [t("profile.taxId"), profile?.tax_id],
+    [t("profile.website"), profile?.website],
+    [t("profile.currency"), profile?.default_currency || "ILS"],
+    [t("profile.pdfTemplate"), profile?.preferred_pdf_template || "modern"],
+    [t("profile.logo"), profile?.logo_url ? t("profile.logoUploaded") : t("profile.logoNotUploaded")],
+  ];
 
   return (
     <AppLayout>
       <PageContainer>
-        {/* Back link */}
-        <Link
-          href="/admin/users"
-          className="mb-4 inline-flex min-h-11 touch-manipulation items-center gap-1 rounded-[var(--radius)] px-2 text-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
-        >
-          <ArrowRight className="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" />
-          {t("detail.backToUsers")}
-        </Link>
-
-        <PageHeader title={user.email}>
-          {user.role === "admin" && (
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-primary bg-primary/10 px-2 py-1 rounded-full">
-              <Shield className="h-3 w-3" />
-              {t("detail.roleAdmin")}
-            </span>
-          )}
+        {backLink}
+        <PageHeader title={user.email} inlineAction>
+          {user.role === "admin" && <RoleBadge role={user.role} />}
         </PageHeader>
 
-        {/* Tabs */}
-        <div className="border-b border-border mb-6 overflow-x-auto">
-          <div className="flex gap-0 min-w-max" role="tablist">
-            {tabIds.map((tabId) => (
-              <button
-                key={tabId}
-                onClick={() => setActiveTab(tabId)}
-                className={`min-h-11 touch-manipulation whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
-                  activeTab === tabId
-                    ? "border-primary text-primary"
-                    : "border-transparent text-muted-foreground hover:text-foreground"
-                }`}
-                role="tab"
-                aria-selected={activeTab === tabId}
-              >
-                {t(`detail.tabs.${tabId}`)}
-              </button>
-            ))}
-          </div>
+        <div className="mb-6">
+          <Tabs
+            ariaLabel={user.email}
+            active={activeTab}
+            onChange={(key) => setActiveTab(key as TabId)}
+            tabs={TAB_IDS.map((id) => ({ key: id, label: t(`tabs.${id}`), count: counts[id], id: `user-tab-${id}`, panelId: "user-panel" }))}
+          />
         </div>
 
-        {/* Tab content */}
-        {activeTab === "profile" && (
-          <div className="rounded-[var(--radius-card)] bg-card border border-border/50 p-6">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-2">
-              <div>
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1">{t("detail.profile.email")}</p>
-                <p className="text-sm text-foreground">{user.email}</p>
-              </div>
-              <div>
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1">{t("detail.profile.emailVerified")}</p>
-                <p className="text-sm text-foreground">{user.emailVerified ? t("detail.yes") : t("detail.no")}</p>
-              </div>
-              <div>
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1">{t("detail.profile.role")}</p>
-                <p className="text-sm text-foreground">{user.role === "admin" ? t("detail.roleAdmin") : t("detail.roleUser")}</p>
-              </div>
-              <div>
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1">{t("detail.profile.registrationDate")}</p>
-                <p className="text-sm text-foreground">
-                  {new Date(user.createdAt).toLocaleDateString(intlLocale, {
-                    year: "numeric",
-                    month: "long",
-                    day: "numeric",
-                  })}
-                </p>
-              </div>
-              {profile && (
-                <>
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1">{t("detail.profile.businessName")}</p>
-                    <p className="text-sm text-foreground">{profile.business_name || "—"}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1">{t("detail.profile.phone")}</p>
-                    <p className="text-sm text-foreground">{profile.phone || "—"}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1">{t("detail.profile.address")}</p>
-                    <p className="text-sm text-foreground">{profile.address || "—"}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1">{t("detail.profile.taxId")}</p>
-                    <p className="text-sm text-foreground">{profile.tax_id || "—"}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1">{t("detail.profile.currency")}</p>
-                    <p className="text-sm text-foreground">{profile.default_currency || "ILS"}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1">{t("detail.profile.pdfTemplate")}</p>
-                    <p className="text-sm text-foreground">{profile.preferred_pdf_template || "modern"}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1">{t("detail.profile.logo")}</p>
-                    <p className="text-sm text-foreground">{profile.logo_url ? t("detail.profile.logoUploaded") : t("detail.profile.logoNotUploaded")}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1">{t("detail.profile.website")}</p>
-                    <p className="text-sm text-foreground">{profile.website || "—"}</p>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-
-        {activeTab === "clients" && (
-          <div className="rounded-[var(--radius-card)] bg-card border border-border/50 overflow-hidden">
-            {clients.length === 0 ? (
-              <div className="p-8 text-center text-muted-foreground">{t("detail.clients.empty")}</div>
-            ) : (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border bg-muted/50">
-                    <th className="text-start px-4 py-3 font-medium text-muted-foreground">{t("detail.clients.colName")}</th>
-                    <th className="text-start px-4 py-3 font-medium text-muted-foreground">{t("detail.clients.colContact")}</th>
-                    <th className="text-start px-4 py-3 font-medium text-muted-foreground">{t("detail.clients.colEmail")}</th>
-                    <th className="text-center px-4 py-3 font-medium text-muted-foreground">{t("detail.clients.colStatus")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {clients.map((c) => (
-                    <tr key={c.id} className="border-b border-border/50">
-                      <td className="px-4 py-3 font-medium text-foreground">{c.name}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{c.contact_name || "—"}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{c.email || "—"}</td>
-                      <td className="px-4 py-3 text-center">
-                        <span className={`text-xs px-2 py-0.5 rounded-full ${c.is_active ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}`}>
-                          {c.is_active ? t("detail.clients.active") : t("detail.clients.inactive")}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        )}
-
-        {activeTab === "projects" && (
-          <div className="rounded-[var(--radius-card)] bg-card border border-border/50 overflow-hidden">
-            {projects.length === 0 ? (
-              <div className="p-8 text-center text-muted-foreground">{t("detail.projects.empty")}</div>
-            ) : (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border bg-muted/50">
-                    <th className="text-start px-4 py-3 font-medium text-muted-foreground">{t("detail.projects.colName")}</th>
-                    <th className="text-center px-4 py-3 font-medium text-muted-foreground">{t("detail.projects.colStatus")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {projects.map((p) => (
-                    <tr key={p.id} className="border-b border-border/50">
-                      <td className="px-4 py-3 font-medium text-foreground">{p.name}</td>
-                      <td className="px-4 py-3 text-center">
-                        <span className={`text-xs px-2 py-0.5 rounded-full ${
-                          p.status === "active" ? "bg-success/10 text-success" :
-                          p.status === "paused" ? "bg-accent/10 text-accent" :
-                          "bg-muted text-muted-foreground"
-                        }`}>
-                          {p.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        )}
-
-        {activeTab === "entries" && (
-          <div className="rounded-[var(--radius-card)] bg-card border border-border/50 overflow-hidden">
-            {entries.length === 0 ? (
-              <div className="p-8 text-center text-muted-foreground">{t("detail.entries.empty")}</div>
-            ) : (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border bg-muted/50">
-                    <th className="text-start px-4 py-3 font-medium text-muted-foreground">{t("detail.entries.colDescription")}</th>
-                    <th className="text-start px-4 py-3 font-medium text-muted-foreground">{t("detail.entries.colDate")}</th>
-                    <th className="text-center px-4 py-3 font-medium text-muted-foreground">{t("detail.entries.colDuration")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {entries.map((e) => (
-                    <tr key={e.id} className="border-b border-border/50">
-                      <td className="px-4 py-3 font-medium text-foreground max-w-xs truncate">{e.description}</td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {new Date(e.date).toLocaleDateString(intlLocale)}
-                      </td>
-                      <td className="px-4 py-3 text-center font-mono tabular-nums">
-                        {formatDuration(e.duration)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        )}
-
-        {activeTab === "sessions" && (
-          <div className="space-y-4">
-            <div className="rounded-[var(--radius-card)] bg-card border border-border/50 overflow-hidden">
-              {sessions.length === 0 ? (
-                <div className="p-8 text-center text-muted-foreground">{t("detail.sessions.empty")}</div>
-              ) : (
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border bg-muted/50">
-                      <th className="text-start px-4 py-3 font-medium text-muted-foreground">{t("detail.sessions.colCreated")}</th>
-                      <th className="text-start px-4 py-3 font-medium text-muted-foreground">{t("detail.sessions.colExpires")}</th>
-                      <th className="text-center px-4 py-3 font-medium text-muted-foreground">{t("detail.sessions.colStatus")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sessions.map((s) => (
-                      <tr key={s.id} className="border-b border-border/50">
-                        <td className="px-4 py-3 text-muted-foreground">
-                          {new Date(s.createdAt).toLocaleDateString(intlLocale, {
-                            year: "numeric",
-                            month: "short",
-                            day: "numeric",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </td>
-                        <td className="px-4 py-3 text-muted-foreground">
-                          {new Date(s.expiresAt).toLocaleDateString(intlLocale, {
-                            year: "numeric",
-                            month: "short",
-                            day: "numeric",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </td>
-                        <td className="px-4 py-3 text-center">
-                          <span className={`text-xs px-2 py-0.5 rounded-full ${
-                            s.isExpired ? "bg-muted text-muted-foreground" : "bg-success/10 text-success"
-                          }`}>
-                            {s.isExpired ? t("detail.sessions.expired") : t("detail.sessions.active")}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </div>
-        )}
-
-        {activeTab === "actions" && (
-          <div className="space-y-4">
-            {/* Action result */}
-            {actionResult && (
-              <div role={actionResult.type === "success" ? "status" : "alert"} className={`rounded-lg p-4 text-sm ${
-                actionResult.type === "success"
-                  ? "bg-success/10 text-success"
-                  : "bg-destructive/10 text-destructive"
-              }`}>
-                {actionResult.message}
-              </div>
-            )}
-
-            {/* Temp password display */}
-            {tempPassword && (
-              <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
-                <p className="text-sm font-medium text-foreground mb-2">{t("detail.actions.tempPasswordLabel")}</p>
-                <div className="flex items-center gap-2">
-                  <code className="flex-1 bg-muted px-3 py-2 rounded text-sm font-mono" dir="ltr">
-                    {tempPassword}
-                  </code>
-                  <button
-                    onClick={() => copyToClipboard(tempPassword)}
-                    className="flex h-11 w-11 touch-manipulation items-center justify-center rounded-[var(--radius)] border border-border transition-colors hover:bg-muted"
-                    aria-label={t("detail.actions.copy")}
-                  >
-                    {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
-                  </button>
+        <div id="user-panel" role="tabpanel" aria-labelledby={`user-tab-${activeTab}`}>
+          {activeTab === "profile" && (
+            <dl className="grid gap-x-8 gap-y-4 rounded-[var(--radius-card)] border border-border bg-card p-5 sm:grid-cols-2 sm:p-6 lg:grid-cols-3">
+              {facts.map(([label, value]) => (
+                <div key={label} className="min-w-0">
+                  <dt className="text-xs text-muted-foreground">{label}</dt>
+                  <dd className="mt-0.5 break-words text-sm text-foreground"><bdi>{value || "—"}</bdi></dd>
                 </div>
-                <p className="text-xs text-muted-foreground mt-2">{t("detail.actions.tempPasswordHint")}</p>
-              </div>
-            )}
+              ))}
+            </dl>
+          )}
 
-            <div className="rounded-[var(--radius-card)] bg-card border border-border/50 p-6 space-y-4">
-              {/* Reset password */}
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="text-sm font-medium text-foreground">{t("detail.actions.resetPassword.title")}</p>
-                  <p className="text-xs text-muted-foreground">{t("detail.actions.resetPassword.description")}</p>
-                </div>
-                <button
-                  onClick={() => performAction("reset_password")}
-                  disabled={actionLoading !== null}
-                  className="inline-flex min-h-11 touch-manipulation items-center gap-2 rounded-[var(--radius)] border border-border px-4 py-2 text-sm transition-colors hover:bg-muted disabled:opacity-50"
-                >
-                  <KeyRound className="h-4 w-4" />
-                  {actionLoading === "reset_password" ? t("detail.actions.resetPassword.loading") : t("detail.actions.resetPassword.button")}
-                </button>
-              </div>
+          {activeTab === "clients" && (
+            <DetailList
+              empty={t("clients.empty")}
+              rows={clients.map((client) => ({
+                key: client.id,
+                title: client.name,
+                meta: [client.contact_name, client.email].filter(Boolean).join(" · "),
+                aside: <StatePill on={client.is_active} label={t(client.is_active ? "clients.active" : "clients.inactive")} />,
+              }))}
+            />
+          )}
 
-              {/* Verify email */}
-              {!user.emailVerified && (
-                <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-foreground">{t("detail.actions.verifyEmail.title")}</p>
-                    <p className="text-xs text-muted-foreground">{t("detail.actions.verifyEmail.description")}</p>
-                  </div>
-                  <button
-                    onClick={() => performAction("verify_email")}
-                    disabled={actionLoading !== null}
-                    className="inline-flex min-h-11 touch-manipulation items-center gap-2 rounded-[var(--radius)] border border-border px-4 py-2 text-sm transition-colors hover:bg-muted disabled:opacity-50"
-                  >
-                    <MailCheck className="h-4 w-4" />
-                    {actionLoading === "verify_email" ? t("detail.actions.verifyEmail.loading") : t("detail.actions.verifyEmail.button")}
-                  </button>
-                </div>
-              )}
+          {activeTab === "projects" && (
+            <DetailList
+              empty={t("projects.empty")}
+              rows={projects.map((project) => ({
+                key: project.id,
+                title: project.name,
+                meta: clientName.get(project.client_id),
+                aside: <ProjectStatusBadge status={project.status} />,
+              }))}
+            />
+          )}
 
-              {/* Delete sessions */}
-              <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="text-sm font-medium text-foreground">{t("detail.actions.deleteSessions.title")}</p>
-                  <p className="text-xs text-muted-foreground">{t("detail.actions.deleteSessions.description")}</p>
-                </div>
-                <button
-                  onClick={() => performAction("delete_sessions")}
-                  disabled={actionLoading !== null}
-                  className="inline-flex min-h-11 touch-manipulation items-center gap-2 rounded-[var(--radius)] border border-border px-4 py-2 text-sm transition-colors hover:bg-muted disabled:opacity-50"
-                >
-                  <LogOut className="h-4 w-4" />
-                  {actionLoading === "delete_sessions" ? t("detail.actions.deleteSessions.loading") : t("detail.actions.deleteSessions.button")}
-                </button>
-              </div>
+          {activeTab === "entries" && (
+            <DetailList
+              empty={t("entries.empty")}
+              rows={recentEntries.map((entry) => ({
+                key: entry.id,
+                title: entry.description || projectName.get(entry.project_id) || "—",
+                meta: [formats.date(entry.date), projectName.get(entry.project_id)].filter(Boolean).join(" · "),
+                aside: <span className="font-mono text-sm tabular-nums">{minutesToClock(entry.duration ?? 0)}</span>,
+              }))}
+            />
+          )}
 
-              {/* Toggle role */}
-              <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="text-sm font-medium text-foreground">{t("detail.actions.toggleRole.title")}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {user.role === "admin" ? t("detail.actions.toggleRole.demoteDescription") : t("detail.actions.toggleRole.promoteDescription")}
-                  </p>
-                </div>
-                <button
-                  onClick={() => performAction("toggle_role")}
-                  disabled={actionLoading !== null}
-                  className="inline-flex min-h-11 touch-manipulation items-center gap-2 rounded-[var(--radius)] border border-border px-4 py-2 text-sm transition-colors hover:bg-muted disabled:opacity-50"
-                >
-                  <Shield className="h-4 w-4" />
-                  {actionLoading === "toggle_role" ? t("detail.actions.toggleRole.loading") : user.role === "admin" ? t("detail.actions.toggleRole.demoteButton") : t("detail.actions.toggleRole.promoteButton")}
-                </button>
-              </div>
+          {activeTab === "sessions" && (
+            <DetailList
+              empty={t("sessions.empty")}
+              rows={sessions.map((session) => ({
+                key: session.id,
+                title: `${t("sessions.colCreated")} ${formats.dateTime(session.createdAt)}`,
+                meta: `${t("sessions.colExpires")} ${formats.dateTime(session.expiresAt)}`,
+                aside: <StatePill on={!session.isExpired} label={t(session.isExpired ? "sessions.expired" : "sessions.active")} />,
+              }))}
+            />
+          )}
 
-              {/* Delete user */}
-              <div className="flex flex-col gap-3 border-t border-destructive/30 pt-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="text-sm font-medium text-destructive">{t("detail.actions.deleteUser.title")}</p>
-                  <p className="text-xs text-muted-foreground">{t("detail.actions.deleteUser.description")}</p>
-                </div>
-                {deleteConfirm ? (
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => {
-                        performAction("delete_user");
-                        setDeleteConfirm(false);
-                      }}
-                      disabled={actionLoading !== null}
-                      className="min-h-11 rounded-[var(--radius)] bg-destructive px-4 py-2 text-sm text-destructive-foreground transition-colors hover:bg-destructive/90 disabled:opacity-50"
-                    >
-                      {actionLoading === "delete_user" ? t("detail.actions.deleteUser.loading") : t("detail.actions.deleteUser.confirmButton")}
-                    </button>
-                    <button
-                      onClick={() => setDeleteConfirm(false)}
-                      className="min-h-11 rounded-[var(--radius)] border border-border px-4 py-2 text-sm transition-colors hover:bg-muted"
-                    >
-                      {t("detail.actions.deleteUser.cancel")}
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    onClick={() => setDeleteConfirm(true)}
-                    disabled={actionLoading !== null}
-                    className="inline-flex min-h-11 touch-manipulation items-center gap-2 rounded-[var(--radius)] border border-destructive/30 px-4 py-2 text-sm text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                    {t("detail.actions.deleteUser.button")}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
+          {activeTab === "actions" && (
+            <UserActions
+              user={user}
+              onChange={({ sessionsCleared, ...patch }) =>
+                setDetail((prev) => prev && {
+                  ...prev,
+                  user: { ...prev.user, ...patch },
+                  sessions: sessionsCleared ? [] : prev.sessions,
+                })
+              }
+            />
+          )}
+        </div>
       </PageContainer>
     </AppLayout>
   );
