@@ -32,7 +32,7 @@ export async function GET(): Promise<NextResponse> {
       const profileRes = await client.query(
         `SELECT id, user_id as "userId", business_name as "businessName",
                 logo_url as "logoUrl", signature_url as "signatureUrl", phone, email, address, tax_id as "taxId", website,
-                COALESCE(show_website_on_doc, false) as "showWebsiteOnDoc",
+                COALESCE(show_website_on_doc, false) as "showWebsiteOnDoc", pdf_hide_line_notes as "pdfHideLineNotes", pdf_excl_vat_note as "pdfExclVatNote",
                 default_currency as "defaultCurrency", preferred_pdf_template as "preferredPdfTemplate",
                 invoice_prefix as "invoicePrefix", next_invoice_number as "nextInvoiceNumber",
                 payment_terms as "paymentTerms", bank_name as "bankName",

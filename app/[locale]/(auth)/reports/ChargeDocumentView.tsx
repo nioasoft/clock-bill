@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { asPdfTemplate, printPdfContent, type OnColorText } from "./printStyles";
 import { PdfChargeDocument } from "./PdfChargeDocument";
+import { createChargePdf, isIosDevice, shareOrDownload } from "./chargePdfFile";
 import { DocumentCollection } from "./DocumentCollection";
 import { DiscountEditor } from "./DiscountEditor";
 import { DocumentShareActions } from "./DocumentShareActions";
@@ -373,6 +374,7 @@ export default function ChargeDocumentView({
     }
   }, [confirm]);
 
+  const [exportingPdf, setExportingPdf] = useState(false);
   const handleExportPdf = useCallback((): void => {
     // Guard: the print routine clones `#pdf-content`, which only renders once
     // the document-language messages have loaded. Never print an empty subtree.
@@ -387,7 +389,20 @@ export default function ChargeDocumentView({
       .trim();
     // Hebrew documents print RTL, English LTR — keyed on the DOCUMENT locale
     // (the snapshotted language / manual override), not the UI locale.
-    printPdfContent(template, primary, accent, filename, docLocale === "he" ? "rtl" : "ltr", primaryText);
+    const direction = docLocale === "he" ? "rtl" : "ltr";
+    // iOS Safari can cut a long document short when printing, so build the file there.
+    if (isIosDevice(navigator.userAgent, navigator.maxTouchPoints)) {
+      setExportingPdf(true);
+      createChargePdf({ template, primary, accent, primaryText, direction, filename })
+        .then(shareOrDownload)
+        .catch((error: unknown) => {
+          console.error("Failed to build the charge document PDF", error);
+          showErrorToast(t("doc.pdfExportFailed"));
+        })
+        .finally(() => setExportingPdf(false));
+      return;
+    }
+    printPdfContent(template, primary, accent, filename, direction, primaryText);
   }, [doc, profile, t, docLocale, docMessages]);
 
   // ── States ──────────────────────────────────────────────────────────────
@@ -483,7 +498,7 @@ export default function ChargeDocumentView({
           <div className="text-xs text-muted-foreground">
             {hasVat
               ? t("doc.inclVatNote", { rate: Number((doc.vat_rate_snapshot as number).toFixed(2)) })
-              : t("doc.noVatNote")}
+              : t(profile?.pdfExclVatNote ? "doc.exclVatNote" : "doc.noVatNote")}
           </div>
         </div>
       </div>
@@ -512,7 +527,7 @@ export default function ChargeDocumentView({
           />
         )}
 
-        <Button variant="outline" onClick={handleExportPdf} disabled={!docMessages}>
+        <Button variant="outline" onClick={handleExportPdf} disabled={!docMessages || exportingPdf}>
           <FileDown className="h-4 w-4" aria-hidden="true" />
           {t("doc.exportPdf")}
         </Button>

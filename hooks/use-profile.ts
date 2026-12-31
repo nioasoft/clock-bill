@@ -34,6 +34,8 @@ export interface Profile {
   vatRate: number | null;
   website: string | null;
   showWebsiteOnDoc: boolean;
+  pdfHideLineNotes: boolean;
+  pdfExclVatNote: boolean;
   defaultCurrency: string | null;
   preferredPdfTemplate: string | null;
   invoicePrefix: string | null;

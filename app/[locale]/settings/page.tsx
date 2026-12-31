@@ -83,6 +83,8 @@ export default function SettingsPage() {
   const [vatRate, setVatRate] = useState<string>("18");
   const [website, setWebsite] = useState("");
   const [showWebsiteOnDoc, setShowWebsiteOnDoc] = useState(false);
+  const [pdfHideLineNotes, setPdfHideLineNotes] = useState(false);
+  const [pdfExclVatNote, setPdfExclVatNote] = useState(false);
   const [defaultCurrency, setDefaultCurrency] = useState("ILS");
   const [preferredPdfTemplate, setPreferredPdfTemplate] = useState("modern");
   const [defaultRate, setDefaultRate] = useState<string>("");
@@ -160,6 +162,8 @@ export default function SettingsPage() {
     setVatRate(loaded.vatRate != null ? String(loaded.vatRate) : "18");
     setWebsite(loaded.website || "");
     setShowWebsiteOnDoc(Boolean(loaded.showWebsiteOnDoc));
+    setPdfHideLineNotes(Boolean(loaded.pdfHideLineNotes));
+    setPdfExclVatNote(Boolean(loaded.pdfExclVatNote));
     setDefaultCurrency(loaded.defaultCurrency || "ILS");
     setPreferredPdfTemplate(loaded.preferredPdfTemplate || "modern");
     setDefaultRate(loaded.defaultRate != null ? String(loaded.defaultRate) : "");
@@ -599,6 +603,8 @@ export default function SettingsPage() {
                   e.preventDefault();
                   saveSection("business", {
                     showWebsiteOnDoc,
+                    pdfHideLineNotes,
+                    pdfExclVatNote,
                     businessName: businessName || null,
                     phone: phone || null,
                     email: email || null,
@@ -775,6 +781,24 @@ export default function SettingsPage() {
                           className="h-4 w-4 rounded border-border accent-primary"
                         />
                         {t("business.showWebsiteOnDoc")}
+                      </label>
+                      <label className="mt-2 flex items-center gap-2 text-sm text-muted-foreground cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={pdfHideLineNotes}
+                          onChange={(e) => setPdfHideLineNotes(e.target.checked)}
+                          className="h-4 w-4 rounded border-border accent-primary"
+                        />
+                        {t("business.pdfHideLineNotes")}
+                      </label>
+                      <label className="mt-2 flex items-center gap-2 text-sm text-muted-foreground cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={pdfExclVatNote}
+                          onChange={(e) => setPdfExclVatNote(e.target.checked)}
+                          className="h-4 w-4 rounded border-border accent-primary"
+                        />
+                        {t("business.pdfExclVatNote")}
                       </label>
                     </div>
 

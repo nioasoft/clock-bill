@@ -115,6 +115,10 @@ export const userProfiles = pgTable("user_profiles", {
   website: text("website"),
   // Whether the website is printed on the settlement document/PDF.
   showWebsiteOnDoc: boolean("show_website_on_doc").default(false),
+  // Settlement PDF: leave out line notes and item references.
+  pdfHideLineNotes: boolean("pdf_hide_line_notes").notNull().default(false),
+  // Settlement PDF without VAT: say "before VAT" instead of "no VAT".
+  pdfExclVatNote: boolean("pdf_excl_vat_note").notNull().default(false),
   // ─── VAT (מע״מ) ─────────────────────────────────────────────────────
   // Global business VAT status: registered (עוסק מורשה) charges VAT at vatRate.
   // Per-client overrides live on clients.vatMode; see lib/vat.ts.
