@@ -67,6 +67,10 @@ export interface PdfBusinessProfile {
   email: string | null;
   website: string | null;
   showWebsiteOnDoc: boolean | null;
+  /** Leave line notes and item references off the document. */
+  pdfHideLineNotes: boolean;
+  /** Without VAT, print "before VAT" instead of "no VAT". */
+  pdfExclVatNote: boolean;
   bankName: string | null;
   bankBranch: string | null;
   bankAccountNumber: string | null;
@@ -78,6 +82,9 @@ export interface PdfChargeDocumentProps {
   lines: PdfDocumentLine[];
   profile: PdfBusinessProfile | null;
 }
+
+/** Units that say nothing beyond the number itself; left out to keep the column narrow. */
+const PLAIN_UNITS: ReadonlySet<string> = new Set(["יחידה", "unit"]);
 
 /** True for lines that came from an "item"-type time entry (have a reference number). */
 function isItemLine(line: PdfDocumentLine): boolean {
@@ -142,7 +149,7 @@ export function PdfChargeDocument({ doc, lines, profile }: PdfChargeDocumentProp
   const hasLineDiscount = lines.some((l) => (l.discount_percent ?? 0) > 0);
 
   return (
-    <div id="pdf-content" className="print-only" dir={locale === "he" ? "rtl" : "ltr"}>
+    <div id="pdf-content" className="print-only pdf-compact" dir={locale === "he" ? "rtl" : "ltr"}>
       {/* ── Header banner (colored, mirrors the settings template preview) ── */}
       <div className="pdf-banner">
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -196,7 +203,7 @@ export function PdfChargeDocument({ doc, lines, profile }: PdfChargeDocumentProp
         >
           {t("doc.pdfFor")}
         </div>
-        <div style={{ fontWeight: 600, fontSize: "16px" }}><bdi>{doc.client_name}</bdi></div>
+        <div style={{ fontWeight: 600, fontSize: "14px" }}><bdi>{doc.client_name}</bdi></div>
       </div>
 
       {/* Optional summary block */}
@@ -236,15 +243,15 @@ export function PdfChargeDocument({ doc, lines, profile }: PdfChargeDocumentProp
       )}
 
       <div className="pdf-table-scroll">
-      <table className="pdf-table" style={{ width: "100%", borderCollapse: "collapse" }}>
+      <table className="pdf-table pdf-lines" style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead>
           <tr>
-            <th style={{ whiteSpace: "nowrap" }}>{t("doc.colDate")}</th>
+            <th className="pdf-tight">{t("doc.colDate")}</th>
             <th>{t("doc.colItem")}</th>
             <th>{t("doc.colDetails")}</th>
-            <th>{t("doc.colQtyRate")}</th>
-            {hasLineDiscount && <th style={{ whiteSpace: "nowrap" }}>{t("doc.discount")}</th>}
-            <th>{t("doc.colAmount")}</th>
+            <th className="pdf-tight">{t("doc.colQtyRate")}</th>
+            {hasLineDiscount && <th className="pdf-tight">{t("doc.discount")}</th>}
+            <th className="pdf-tight">{t("doc.colAmount")}</th>
           </tr>
         </thead>
         <tbody>
@@ -252,7 +259,7 @@ export function PdfChargeDocument({ doc, lines, profile }: PdfChargeDocumentProp
             const qr = lineQtyRate(line);
             return (
               <tr key={line.id}>
-                <td style={{ fontSize: "12px", whiteSpace: "nowrap", color: "#475569" }}>
+                <td className="pdf-tight" style={{ color: "#475569" }}>
                   {/* Time-entry lines show their date; fixed/retainer lines show
                       their period month (MM/YYYY); legacy lines may be blank. */}
                   {line.date
@@ -261,30 +268,30 @@ export function PdfChargeDocument({ doc, lines, profile }: PdfChargeDocumentProp
                       ? line.period_month.split("-").reverse().join("/")
                       : ""}
                 </td>
-                <td style={{ fontSize: "12px" }}>
+                <td>
                   <bdi>{line.label}</bdi>
-                  {isItemLine(line) && line.item_ref != null && (
+                  {!profile?.pdfHideLineNotes && isItemLine(line) && line.item_ref != null && (
                     <span style={{ color: "#94a3b8" }}> · {t("units.ref", { ref: line.item_ref })}</span>
                   )}
                 </td>
-                <td style={{ fontSize: "12px" }}>
-                  <bdi>{line.description || ""}{line.notes ? ` (${line.notes})` : ""}</bdi>
+                <td>
+                  <bdi>{line.description || ""}{!profile?.pdfHideLineNotes && line.notes ? ` (${line.notes})` : ""}</bdi>
                 </td>
-                <td style={{ fontSize: "12px", whiteSpace: "nowrap" }}>
+                <td className="pdf-tight">
                   {qr
                     ? `${
                         qr.isHourly
                           ? t("units.hoursMeasure", { hours: tidyNumber(qr.qty) })
-                          : `${tidyNumber(qr.qty)}${qr.unit ? ` ${qr.unit}` : ""}`
+                          : `${tidyNumber(qr.qty)}${qr.unit && !PLAIN_UNITS.has(qr.unit) ? ` ${qr.unit}` : ""}`
                       } × ${formatCurrency(qr.rate, doc.currency)}`
                     : ""}
                 </td>
                 {hasLineDiscount && (
-                  <td style={{ fontSize: "12px", whiteSpace: "nowrap" }}>
+                  <td className="pdf-tight">
                     {line.discount_percent ? `−${tidyNumber(line.discount_percent)}%` : ""}
                   </td>
                 )}
-                <td style={{ fontSize: "12px", whiteSpace: "nowrap" }}>
+                <td className="pdf-tight">
                   {formatCurrency(line.amount, doc.currency)}
                 </td>
               </tr>
@@ -334,7 +341,7 @@ export function PdfChargeDocument({ doc, lines, profile }: PdfChargeDocumentProp
 
       {!hasVat && (
         <div style={{ display: "flex", justifyContent: "flex-end" }}>
-          <div className="pdf-note" style={{ marginTop: "0.3rem", textAlign: "end" }}>{t("doc.noVatNote")}</div>
+          <div className="pdf-note" style={{ marginTop: "0.3rem", textAlign: "end" }}>{t(profile?.pdfExclVatNote ? "doc.exclVatNote" : "doc.noVatNote")}</div>
         </div>
       )}
 
@@ -350,7 +357,7 @@ export function PdfChargeDocument({ doc, lines, profile }: PdfChargeDocumentProp
       {(profile?.bankName || profile?.bankAccountNumber || profile?.bankBranch || profile?.bankSwift || profile?.signatureUrl || profile?.businessName) && (
         <div
           className="pdf-section"
-          style={{ marginTop: "1.75rem", display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: "1.5rem", flexWrap: "wrap" }}
+          style={{ marginTop: "0.75rem", display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: "1.5rem", flexWrap: "wrap" }}
         >
           {(profile?.bankName || profile?.bankAccountNumber || profile?.bankBranch || profile?.bankSwift) ? (
             <div style={{ fontSize: "12px", color: "#475569", lineHeight: 1.6 }}>

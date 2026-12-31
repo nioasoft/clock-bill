@@ -183,7 +183,20 @@ export function templateRules(
     `,
   };
 
-  return base + byTemplate[template];
+  // Charge documents list many short lines: keep them dense so a month fits a page.
+  const compact = `
+    ${S}.pdf-compact .pdf-banner, ${S} .pdf-compact .pdf-banner { padding: 10px 18px; }
+    ${S}.pdf-compact .pdf-banner-sub, ${S} .pdf-compact .pdf-banner-sub { font-size: 10px; line-height: 1.45; }
+    ${S}.pdf-compact .pdf-body, ${S} .pdf-compact .pdf-body { padding: 10px 0 0; }
+    ${S}.pdf-compact .pdf-client-box, ${S} .pdf-compact .pdf-client-box { padding: 5px 12px; margin-bottom: 8px; }
+    ${S} .pdf-table.pdf-lines th { padding: 4px 8px; font-size: 9.5px; }
+    ${S} .pdf-table.pdf-lines td { padding: 1.5px 8px; font-size: 10px; line-height: 1.3; }
+    ${S} .pdf-table.pdf-lines td:nth-child(2) { min-width: 145px; }
+    /* Dates and numbers take only the width they need; item and details share the rest. */
+    ${S} .pdf-table.pdf-lines .pdf-tight { width: 1%; white-space: nowrap; padding-inline: 6px; }
+  `;
+
+  return base + byTemplate[template] + compact;
 }
 
 /**
@@ -209,10 +222,10 @@ export function buildPrintStyles(
            here — that only insets the first page top + last page bottom. */
         padding: 0;
       }
-      /* Real per-page A4 margins: top/bottom 14mm, sides 12mm — applied on every
+      /* Real per-page A4 margins: top/bottom 9mm, sides 12mm — applied on every
          printed page so content never runs to the paper edge at a page break.
          (Keep the print dialog's "Margins" on Default so these take effect.) */
-      @page { size: A4; margin: 14mm 12mm; }
+      @page { size: A4; margin: 9mm 12mm; }
       body { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
       ${templateRules(template, primaryColor, accentColor, "#pdf-content", primaryText)}
     }

@@ -35,6 +35,7 @@ import type {
   PublicDocumentHistoryEvent,
   PublicPaymentMethod,
 } from "@/lib/public-charge-document";
+import { createChargePdf, isIosDevice, shareOrDownload } from "@/app/[locale]/(auth)/reports/chargePdfFile";
 import "@/app/[locale]/(auth)/reports/pdf-styles.css";
 import "@/app/[locale]/(auth)/reports/pdf-templates.css";
 
@@ -72,6 +73,7 @@ function HistoryIcon({ type }: { type: PublicDocumentHistoryEvent["type"] }) {
 function PortalView(props: Props) {
   const { doc, lines, profile, primaryColor, accentColor, locale, paidSum, history } = props;
   const t = useTranslations("Portal");
+  const tReports = useTranslations("Reports");
   const router = useRouter();
   // The bearer token is read from the URL (this page IS /doc/[token]) — it is
   // deliberately never passed through Server Component props.
@@ -89,6 +91,8 @@ function PortalView(props: Props) {
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState(false);
   const [justApproved, setJustApproved] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportFailed, setExportFailed] = useState(false);
 
   async function handleApprove() {
     setApproving(true);
@@ -154,6 +158,20 @@ function PortalView(props: Props) {
     const filename = `statement_${doc.doc_number}_${doc.client_name}`
       .replace(/[/\s]+/g, "_")
       .trim();
+    if (isIosDevice(navigator.userAgent, navigator.maxTouchPoints)) {
+      setExportingPdf(true);
+      setExportFailed(false);
+      createChargePdf({
+        template, primary: primaryColor, accent: accentColor, primaryText, direction: dir, filename,
+      })
+        .then(shareOrDownload)
+        .catch((error: unknown) => {
+          console.error("Failed to build the charge document PDF", error);
+          setExportFailed(true);
+        })
+        .finally(() => setExportingPdf(false));
+      return;
+    }
     printPdfContent(template, primaryColor, accentColor, filename, dir, primaryText);
   }
 
@@ -300,11 +318,14 @@ function PortalView(props: Props) {
           <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 id="document-details-title" className="sr-only">{t("documentTitle")}</h2>
             <p className="max-w-2xl text-pretty text-sm text-muted-foreground">{t("printHint")}</p>
-            <Button type="button" variant="outline" className="shrink-0" onClick={handlePrint}>
+            <Button type="button" variant="outline" className="shrink-0" onClick={handlePrint} disabled={exportingPdf}>
               <Download className="h-4 w-4" aria-hidden="true" />
               {t("savePdf")}
             </Button>
           </div>
+          {exportFailed && (
+            <p role="alert" className="mb-3 text-sm text-destructive">{tReports("doc.pdfExportFailed")}</p>
+          )}
           <article aria-labelledby="public-document-title"
             className="overflow-hidden rounded-[var(--radius-card)] border border-border bg-white"
           >

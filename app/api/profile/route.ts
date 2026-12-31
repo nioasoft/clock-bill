@@ -38,6 +38,8 @@ const updateProfileSchema = z.object({
   taxId: z.string().max(100).nullable().optional(),
   website: z.string().max(500).nullable().optional(),
   showWebsiteOnDoc: z.boolean().optional(),
+  pdfHideLineNotes: z.boolean().optional(),
+  pdfExclVatNote: z.boolean().optional(),
   defaultCurrency: z.string().max(10).nullable().optional(),
   preferredPdfTemplate: z.string().max(100).nullable().optional(),
   invoicePrefix: z.string().max(100).nullable().optional(),
@@ -95,6 +97,8 @@ export interface Profile {
   taxId: string | null;
   website: string | null;
   showWebsiteOnDoc: boolean;
+  pdfHideLineNotes: boolean;
+  pdfExclVatNote: boolean;
   defaultCurrency: string;
   preferredPdfTemplate: string;
   invoicePrefix: string | null;
@@ -161,7 +165,7 @@ export async function GET(): Promise<NextResponse> {
     const result = await query<Record<string, unknown>>(
       `SELECT id, user_id as "userId", business_name as "businessName",
               logo_url as "logoUrl", signature_url as "signatureUrl", phone, email, address, address_street as "addressStreet", address_city as "addressCity", tax_id as "taxId", website,
-              COALESCE(show_website_on_doc, false) as "showWebsiteOnDoc",
+              COALESCE(show_website_on_doc, false) as "showWebsiteOnDoc", pdf_hide_line_notes as "pdfHideLineNotes", pdf_excl_vat_note as "pdfExclVatNote",
               default_currency as "defaultCurrency", preferred_pdf_template as "preferredPdfTemplate",
               invoice_prefix as "invoicePrefix", next_invoice_number as "nextInvoiceNumber",
               payment_terms as "paymentTerms", payment_reminders_enabled as "paymentRemindersEnabled", bank_name as "bankName",
@@ -283,6 +287,14 @@ export async function PATCH(request: Request): Promise<NextResponse> {
     if (body.showWebsiteOnDoc !== undefined) {
       updates.push(`show_website_on_doc = $${paramIndex++}`);
       values.push(body.showWebsiteOnDoc);
+    }
+    if (body.pdfHideLineNotes !== undefined) {
+      updates.push(`pdf_hide_line_notes = $${paramIndex++}`);
+      values.push(body.pdfHideLineNotes);
+    }
+    if (body.pdfExclVatNote !== undefined) {
+      updates.push(`pdf_excl_vat_note = $${paramIndex++}`);
+      values.push(body.pdfExclVatNote);
     }
 
     if (body.defaultCurrency !== undefined) {
@@ -489,7 +501,7 @@ export async function PATCH(request: Request): Promise<NextResponse> {
        WHERE user_id = $${paramIndex}
        RETURNING id, user_id as "userId", business_name as "businessName",
                  logo_url as "logoUrl", signature_url as "signatureUrl", phone, email, address, address_street as "addressStreet", address_city as "addressCity", tax_id as "taxId", website,
-              COALESCE(show_website_on_doc, false) as "showWebsiteOnDoc",
+              COALESCE(show_website_on_doc, false) as "showWebsiteOnDoc", pdf_hide_line_notes as "pdfHideLineNotes", pdf_excl_vat_note as "pdfExclVatNote",
                  default_currency as "defaultCurrency", preferred_pdf_template as "preferredPdfTemplate",
                  invoice_prefix as "invoicePrefix", next_invoice_number as "nextInvoiceNumber",
                  payment_terms as "paymentTerms", payment_reminders_enabled as "paymentRemindersEnabled", bank_name as "bankName",

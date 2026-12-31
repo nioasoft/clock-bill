@@ -70,6 +70,8 @@ export interface BusinessProfile {
   email: string | null;
   website: string | null;
   showWebsiteOnDoc: boolean | null;
+  pdfHideLineNotes: boolean;
+  pdfExclVatNote: boolean;
   bankName: string | null;
   bankBranch: string | null;
   bankAccountNumber: string | null;

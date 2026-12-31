@@ -70,7 +70,7 @@ async function loadByToken(token: string): Promise<LoadResult | null> {
   );
   const profRes = await adminQuery(
     `SELECT business_name, logo_url, signature_url, tax_id, address, phone, email,
-            website, show_website_on_doc, bank_name, bank_branch, bank_account_number,
+            website, show_website_on_doc, pdf_hide_line_notes, pdf_excl_vat_note, bank_name, bank_branch, bank_account_number,
             bank_swift, pdf_primary_color, pdf_accent_color, pdf_primary_text
        FROM user_profiles WHERE user_id = $1`,
     [userId]
@@ -103,6 +103,8 @@ async function loadByToken(token: string): Promise<LoadResult | null> {
     email: (p.email as string | null) ?? null,
     website: (p.website as string | null) ?? null,
     showWebsiteOnDoc: (p.show_website_on_doc as boolean | null) ?? null,
+    pdfHideLineNotes: p.pdf_hide_line_notes === true,
+    pdfExclVatNote: p.pdf_excl_vat_note === true,
     bankName: (p.bank_name as string | null) ?? null,
     bankBranch: (p.bank_branch as string | null) ?? null,
     bankAccountNumber: (p.bank_account_number as string | null) ?? null,
