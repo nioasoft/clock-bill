@@ -38,6 +38,11 @@ interface LoadResult {
   approvedBy: "owner" | "client" | null;
 }
 
+/** Drop hidden notes and references on the server, so they never reach the recipient's browser. */
+function publicLines(lines: PdfDocumentLine[], hideNotes: boolean): PdfDocumentLine[] {
+  return hideNotes ? lines.map((line) => ({ ...line, notes: null, item_ref: null })) : lines;
+}
+
 /** Token-scoped public read via the privileged connection (RLS bypass). */
 async function loadByToken(token: string): Promise<LoadResult | null> {
   if (!isValidPublicToken(token)) return null;
@@ -141,7 +146,7 @@ async function loadByToken(token: string): Promise<LoadResult | null> {
     approvedAt,
     approvedBy,
     doc,
-    lines: linesRes.rows as unknown as PdfDocumentLine[],
+    lines: publicLines(linesRes.rows as unknown as PdfDocumentLine[], profile.pdfHideLineNotes),
     profile,
     template: (d.pdf_template as string | null) ?? null,
     primaryColor: (p.pdf_primary_color as string) || "#A8622D",
